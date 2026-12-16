@@ -22,7 +22,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
   const drop = h(
     'label',
     { class: 'dropzone' },
-    h('strong', {}, '🎵 음악 파일 선택'),
+    h('strong', {}, '음악 파일 선택'),
     h('span', {}, 'mp3 · m4a · wav · ogg  (드래그해서 놓아도 돼요)'),
     fileInput,
   );
@@ -36,7 +36,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
   const artistIn = h('input', { type: 'text', maxlength: 60, placeholder: '아티스트', value: '내 노래' });
   const bpmOut = h('strong', { class: 'bpm-value' }, '');
   const chartInfo = h('p', { class: 'hint left' }, '');
-  const previewBtn = h('button', { class: 'btn small' }, '▶ 박자 확인');
+  const previewBtn = h('button', { class: 'btn small' }, '박자 확인');
   const saveBtn = h('button', { class: 'btn primary' }, '저장');
 
   form.append(
@@ -59,7 +59,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
   const el = h(
     'div',
     { class: 'screen import-screen' },
-    h('header', { class: 'topbar' }, h('h2', {}, '내 노래 불러오기'), h('button', { class: 'btn small', onClick: () => { cleanup(); onDone(); } }, '← 돌아가기')),
+    h('header', { class: 'topbar' }, h('h2', {}, '내 노래 불러오기'), h('button', { class: 'btn small', onClick: () => { cleanup(); onDone(); } }, '돌아가기')),
     h(
       'div',
       { class: 'import-body' },
@@ -151,7 +151,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
     for (let b = firstIdx; firstBeat + b * spb < from + len; b++) {
       clicks.push(scheduleClick(when + firstBeat + b * spb - from, ((b % 4) + 4) % 4 === 0));
     }
-    previewBtn.textContent = '■ 정지';
+    previewBtn.textContent = '정지';
     const timer = window.setTimeout(() => stopPreview?.(), (len + 0.3) * 1000);
     stopPreview = () => {
       clearTimeout(timer);
@@ -162,7 +162,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
           /* 이미 멈춤 */
         }
       }
-      previewBtn.textContent = '▶ 박자 확인';
+      previewBtn.textContent = '박자 확인';
       stopPreview = null;
     };
   });

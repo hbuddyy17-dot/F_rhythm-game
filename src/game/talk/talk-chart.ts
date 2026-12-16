@@ -1,17 +1,18 @@
 // 4레인 채보 → 대화 채보.
 //  - 노트 사이가 벌어지는 곳을 기준으로 "말 한마디(프레이즈)"로 나눈다
 //  - 프레이즈마다 화자를 번갈아 (왼쪽 루모 → 오른쪽 한별 → …)
-//  - 화자 쪽 손으로 받는 게 기본, 너무 빠른 연속 구간이나 롱노트 중에는 반대 손으로
+//  - 규칙은 하나: 왼쪽 화자의 말은 왼손, 오른쪽 화자의 말은 오른손. 엇갈려 던지는 일은 없다
+//  - 롱노트는 쓰지 않는다 (모두 한 번 누르기). 한 손으로 치기엔 너무 촘촘한 노트는 뺀다
 //  - 대사 글자를 프레이즈의 노트 수만큼 나눠 구슬 하나하나에 싣는다
 
 import type { ChartNote } from '../../chart/types';
 import { alienGlyph, type Episode } from './script';
 
-export const LEFT_HAND = 0;
-export const RIGHT_HAND = 1;
+/** 한 손으로 연달아 칠 수 있는 최소 간격(초) */
+const MIN_GAP = 0.15;
 
 export interface TalkNote extends ChartNote {
-  /** 받는 손 (0 왼손, 1 오른손) = 세션의 lane */
+  /** 받는 손 (0 왼손, 1 오른손) = 세션의 lane = 던진 사람 쪽 */
   lane: number;
   /** 던진 사람 (0 왼쪽, 1 오른쪽) */
   speaker: 0 | 1;
@@ -30,8 +31,8 @@ export interface Phrase {
 }
 
 export function toConversation(src: ChartNote[], spb: number, episode: Episode): { notes: TalkNote[]; phrases: Phrase[] } {
-  // 1) 정렬 + 동시치기는 하나로 (롱노트 우선)
-  const sorted = [...src].sort((a, b) => a.time - b.time || b.dur - a.dur);
+  // 1) 정렬 + 동시치기는 하나로
+  const sorted = [...src].sort((a, b) => a.time - b.time);
   const merged: ChartNote[] = [];
   for (const n of sorted) {
     const prev = merged[merged.length - 1];
@@ -60,7 +61,6 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
   const notes: TalkNote[] = [];
   const phrases: Phrase[] = [];
   const lineIdx = [0, 0];
-  const handBusy = [-Infinity, -Infinity];
   const handLast = [-Infinity, -Infinity];
 
   groups.forEach((group, gi) => {
@@ -68,22 +68,13 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
     const lines = episode.lines[speaker];
     const line = lines[lineIdx[speaker]++ % lines.length];
     const phrase: Phrase = { speaker, line, notes: [] };
-    let prevHand = -1;
-    let prevTime = -Infinity;
 
     const placed: Array<{ n: ChartNote; hand: number }> = [];
     for (const n of group) {
-      let hand: number = speaker; // 왼쪽 화자 → 왼손, 오른쪽 화자 → 오른손
-      // 빠른 연속(16분급)은 양손 번갈아
-      if (prevHand >= 0 && n.time - prevTime < 0.21) hand = 1 - prevHand;
-      const free = (h: number) => handBusy[h] < n.time - 0.05 && n.time - handLast[h] >= 0.1;
-      if (!free(hand)) hand = 1 - hand;
-      if (!free(hand)) continue;
+      const hand = speaker;
+      if (n.time - handLast[hand] < MIN_GAP) continue;
       placed.push({ n, hand });
-      handBusy[hand] = n.time + n.dur;
       handLast[hand] = n.time;
-      prevHand = hand;
-      prevTime = n.time;
     }
     if (placed.length === 0) return;
 
@@ -92,7 +83,7 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
       phrase.notes.push(notes.length);
       notes.push({
         time: n.time,
-        dur: n.dur,
+        dur: 0,
         lane: hand,
         speaker,
         phrase: phrases.length,

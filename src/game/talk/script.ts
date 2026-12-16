@@ -3,8 +3,10 @@
 
 export interface Character {
   name: string;
-  /** 구슬·자막 색 */
+  /** 구슬·캐릭터 색 */
   color: string;
+  /** 검은 자막 위에서 읽히는 밝은 색 */
+  tint: string;
 }
 
 export interface Episode {
@@ -16,8 +18,8 @@ export interface Episode {
   outcomes: [string, string, string];
 }
 
-export const LEFT: Character = { name: '루모', color: '#7cf6ff' };
-export const RIGHT: Character = { name: '한별', color: '#ffb86b' };
+export const LEFT: Character = { name: '루모', color: '#2b54ff', tint: '#9db0ff' };
+export const RIGHT: Character = { name: '한별', color: '#ff5a1f', tint: '#ffa27c' };
 
 const EPISODES: Record<string, Episode> = {
   'paper-lanterns': {

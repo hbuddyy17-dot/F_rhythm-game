@@ -10,8 +10,8 @@ const neonDrift: SongDef = {
   title: 'Neon Drift',
   artist: 'F-Rhythm Sound Team',
   bpm: 118,
-  accent: '#ff4fd8',
-  accent2: '#4fd8ff',
+  accent: '#0b7a75',
+  accent2: '#e6a100',
   leadWave: 'square',
   sections: {
     intro: {
@@ -75,8 +75,8 @@ const paperLanterns: SongDef = {
   title: 'Paper Lanterns',
   artist: 'F-Rhythm Sound Team',
   bpm: 96,
-  accent: '#ffb347',
-  accent2: '#7ee8a1',
+  accent: '#e8590c',
+  accent2: '#3d6bff',
   leadWave: 'triangle',
   sections: {
     intro: {
@@ -133,8 +133,8 @@ const overclock: SongDef = {
   title: 'Overclock',
   artist: 'F-Rhythm Sound Team',
   bpm: 150,
-  accent: '#ff5a5a',
-  accent2: '#ffe14f',
+  accent: '#d00026',
+  accent2: '#ffb000',
   leadWave: 'sawtooth',
   sections: {
     intro: {

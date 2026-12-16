@@ -2,6 +2,7 @@
 // 화면(테마)은 SessionView 로 갈아끼운다. 4레인 모드, 통역사 모드 모두 이 엔진 위에서 돈다.
 // → 새 모드를 만들 때는 SessionView 만 새로 만들면 된다.
 
+import { font } from '../ui/theme';
 import { AudioClock, getAudio, playHitSound } from '../audio/engine';
 import type { ChartKind, ChartNote } from '../chart/types';
 import type { Settings } from '../storage';
@@ -47,6 +48,8 @@ export interface SessionOptions {
   recordId?: string;
   buffer: AudioBuffer;
   settings: Settings;
+  /** false 면 판정 범위보다 조금 일찍 누른 입력을 MISS 로 치지 않고 무시한다 */
+  earlyMiss?: boolean;
   onFinish: (r: ResultData) => void;
   onQuit: () => void;
   onRetry: () => void;
@@ -247,7 +250,7 @@ export class RhythmSession {
       if (n.lane !== lane || n.head !== null || n.done) continue;
       const dt = t - n.time;
       const j = judgeOffset(dt);
-      if (j === null) continue;
+      if (j === null || (j === 'miss' && this.opts.earlyMiss === false)) continue;
       this.applyJudge(n, j, dt);
       if (j === 'miss') {
         if (n.hold) this.applyJudge(n, 'miss', 0, true);
@@ -426,11 +429,11 @@ export function drawJudgeText(g: CanvasRenderingContext2D, s: RhythmSession, now
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.globalAlpha = 1 - Math.max(0, (p - 0.6) / 0.4);
-  g.font = '900 30px system-ui, sans-serif';
+  g.font = font(900, 30);
   g.fillStyle = JUDGE_COLORS[j];
   g.fillText(j === 'miss' ? missLabel : j.toUpperCase(), x, yy);
   if (j === 'great' || j === 'good') {
-    g.font = '700 13px system-ui, sans-serif';
+    g.font = font(700, 13);
     g.fillStyle = dt < 0 ? '#6fd3ff' : '#ff9d6f';
     g.fillText(dt < 0 ? 'FAST' : 'SLOW', x, yy + 26);
   }
@@ -442,12 +445,10 @@ export function drawScore(g: CanvasRenderingContext2D, s: RhythmSession, x: numb
   g.save();
   g.textAlign = align;
   g.textBaseline = 'middle';
-  g.shadowColor = 'rgba(0,0,0,0.9)';
-  g.shadowBlur = 8;
   g.fillStyle = '#fff';
-  g.font = '700 26px system-ui, sans-serif';
+  g.font = font(700, 26);
   g.fillText(String(s.score.score()).padStart(7, '0'), x, y);
-  g.font = '500 13px system-ui, sans-serif';
+  g.font = font(500, 13);
   g.fillStyle = 'rgba(255,255,255,0.65)';
   g.fillText(`${s.score.accuracy().toFixed(2)}%`, x, y + 24);
   if (s.settings.autoplay) {
@@ -467,7 +468,7 @@ export function drawCountdown(g: CanvasRenderingContext2D, s: RhythmSession, now
   g.fillStyle = '#fff';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '900 72px system-ui, sans-serif';
+  g.font = font(900, 72);
   g.fillText(String(Math.max(1, left)), W / 2, H / 2);
   g.restore();
 }

@@ -2,6 +2,7 @@
 // 게임(LaneGame)과 탭 녹음(TapRecorder)이 같은 모습·같은 조작을 갖도록 공유한다.
 
 import { LANE_COUNT } from '../chart/types';
+import { font } from '../ui/theme';
 
 export const DEFAULT_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const ALT_KEYS = ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'];
@@ -105,21 +106,15 @@ export class Playfield {
     const { g, W, H, fieldX, fieldW, laneW, judgeY, song, spb } = this;
     const { t, now } = s;
 
-    // 박자에 맞춰 숨쉬는 배경
+    // 박자에 맞춰 바깥 테두리가 깜빡인다
     const beat = (t - song.firstBeat) / spb;
     const frac = beat - Math.floor(beat);
     const downbeat = ((Math.floor(beat) % 4) + 4) % 4 === 0;
     const pulse = t >= 0 && t < song.length ? Math.exp(-frac * 5) * (downbeat ? 1 : 0.55) : 0;
 
-    g.fillStyle = '#07070f';
+    g.fillStyle = '#16161a';
     g.fillRect(0, 0, W, H);
-    const glow = g.createRadialGradient(W / 2, judgeY, 0, W / 2, judgeY, Math.max(W, H) * 0.9);
-    glow.addColorStop(0, withAlpha(song.accent, 0.16 + 0.18 * pulse));
-    glow.addColorStop(1, 'rgba(7,7,15,0)');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, W, H);
-
-    g.fillStyle = 'rgba(3,3,10,0.78)';
+    g.fillStyle = '#222228';
     g.fillRect(fieldX, 0, fieldW, H);
 
     if (s.grid) {
@@ -135,18 +130,15 @@ export class Playfield {
 
     for (let l = 0; l <= LANE_COUNT; l++) {
       const x = fieldX + l * laneW;
-      g.fillStyle = l === 0 || l === LANE_COUNT ? withAlpha(song.accent, 0.35 + 0.4 * pulse) : 'rgba(255,255,255,0.07)';
+      g.fillStyle = l === 0 || l === LANE_COUNT ? withAlpha('#ffffff', 0.25 + 0.5 * pulse) : 'rgba(255,255,255,0.08)';
       g.fillRect(x - 1, 0, 2, H);
     }
 
     for (let l = 0; l < LANE_COUNT; l++) {
       const fade = s.pressed[l] ? 1 : Math.max(0, 1 - (now - s.releasedAt[l]) / 160);
       if (fade > 0) {
-        const grd = g.createLinearGradient(0, judgeY, 0, judgeY - H * 0.45);
-        grd.addColorStop(0, withAlpha(this.laneColors[l], 0.35 * fade));
-        grd.addColorStop(1, withAlpha(this.laneColors[l], 0));
-        g.fillStyle = grd;
-        g.fillRect(fieldX + l * laneW, judgeY - H * 0.45, laneW, H * 0.45);
+        g.fillStyle = withAlpha(this.laneColors[l], 0.2 * fade);
+        g.fillRect(fieldX + l * laneW, judgeY - H * 0.3, laneW, H * 0.3);
       }
       const mf = s.missFlash?.[l] ?? -1;
       const miss = Math.max(0, 1 - (now - mf) / 250);
@@ -156,12 +148,8 @@ export class Playfield {
       }
     }
 
-    g.save();
-    g.shadowColor = song.accent;
-    g.shadowBlur = 12 + 14 * pulse;
     g.fillStyle = '#fff';
     g.fillRect(fieldX, judgeY - 2, fieldW, 4);
-    g.restore();
     for (let l = 0; l < LANE_COUNT; l++) {
       g.fillStyle = s.pressed[l] ? withAlpha(this.laneColors[l], 0.55) : 'rgba(255,255,255,0.06)';
       roundRect(g, fieldX + l * laneW + 4, judgeY + 8, laneW - 8, Math.min(48, H - judgeY - 16), 10);
@@ -182,10 +170,7 @@ export class Playfield {
     if (tailY !== null && headY > tailY) {
       g.save();
       g.globalAlpha = alpha;
-      const body = g.createLinearGradient(0, headY, 0, tailY);
-      body.addColorStop(0, withAlpha(color, opts.active ? 0.75 : 0.5));
-      body.addColorStop(1, withAlpha(color, 0.2));
-      g.fillStyle = body;
+      g.fillStyle = withAlpha(color, opts.active ? 0.7 : 0.45);
       g.fillRect(x + w * 0.18, tailY, w * 0.64, headY - tailY);
       g.fillStyle = withAlpha(color, 0.9);
       roundRect(g, x + w * 0.12, tailY - 4, w * 0.76, 8, 4);
@@ -195,15 +180,12 @@ export class Playfield {
     const y = headY - noteH / 2;
     g.save();
     g.globalAlpha = alpha;
-    g.shadowColor = color;
-    g.shadowBlur = 10;
-    const grd = g.createLinearGradient(0, y, 0, y + noteH);
-    grd.addColorStop(0, '#ffffff');
-    grd.addColorStop(0.35, color);
-    grd.addColorStop(1, withAlpha(color, 0.75));
-    g.fillStyle = grd;
-    roundRect(g, x, y, w, noteH, Math.min(8, noteH / 2));
+    g.fillStyle = color;
+    roundRect(g, x, y, w, noteH, Math.min(5, noteH / 2));
     g.fill();
+    g.strokeStyle = '#0d0d10';
+    g.lineWidth = 2;
+    g.stroke();
     g.restore();
   }
 
@@ -214,7 +196,7 @@ export class Playfield {
     g.globalAlpha = alpha;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = '700 18px system-ui, sans-serif';
+    g.font = font(700, 18);
     for (let l = 0; l < LANE_COUNT; l++) {
       g.fillStyle = withAlpha(this.laneColors[l], 0.95);
       g.fillText(this.touchUI ? 'TAP' : DEFAULT_KEYS[l].replace('Key', ''), fieldX + (l + 0.5) * laneW, judgeY + 32);
@@ -227,7 +209,7 @@ export class Playfield {
     const progress = Math.max(0, Math.min(1, t / song.length));
     g.fillStyle = 'rgba(255,255,255,0.1)';
     g.fillRect(0, 0, W, 4);
-    g.fillStyle = song.accent;
+    g.fillStyle = '#ffffff';
     g.fillRect(0, 0, W * progress, 4);
   }
 }

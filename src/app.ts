@@ -10,6 +10,7 @@ import { TapRecorder } from './game/recorder';
 import { builtinSongs, customSongs, refreshLibrary, removeCustomSong, removeMyChart, setMyChart, type SongEntry } from './library';
 import { getBest, loadSettings, saveBest, saveSettings, type Settings } from './storage';
 import { h } from './ui/dom';
+import { ask, notice } from './ui/dialog';
 import { buildImportScreen } from './ui/import-screen';
 
 const KIND_LABEL: Record<ChartKind, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', my: 'MY' };
@@ -59,13 +60,24 @@ function showTitle(): void {
   };
   const el = h(
     'div',
-    { class: 'screen title-screen', onPointerdown: () => void go() },
-    h('div', { class: 'logo' }, h('span', { class: 'logo-f' }, 'F'), h('span', { class: 'logo-dot' }, '·'), 'RHYTHM'),
-    h('p', { class: 'tagline' }, '박자 위를 달리는 리듬 게임'),
-    h('p', { class: 'blink' }, isTouch ? '화면을 터치해서 시작' : '아무 키나 눌러서 시작'),
+    { class: 'screen title-screen' },
+    h('h1', { class: 'logo' }, 'F RHYTHM'),
+    !isTouch &&
+      h(
+        'p',
+        { class: 'title-keys' },
+        h('span', { class: 'key' }, 'F'),
+        '왼쪽에서 온 말',
+        h('span', { class: 'key' }, 'J'),
+        '오른쪽에서 온 말',
+      ),
+    h('button', { class: 'btn primary', onClick: () => void go() }, '시작'),
   );
   setScreen(el, (e) => {
-    if (!e.repeat) void go();
+    if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      void go();
+    }
   });
 }
 
@@ -96,14 +108,14 @@ function songCard(s: SongEntry): HTMLElement {
   const actions = h(
     'div',
     { class: 'card-actions' },
-    h('button', { class: 'btn small', onClick: () => void startRecorder(s) }, s.charts.my ? '✏ MY 채보 이어서 녹음' : '✏ 탭 녹음으로 MY 채보 만들기'),
+    h('button', { class: 'btn small', onClick: () => void startRecorder(s) }, s.charts.my ? 'MY 채보 이어서 녹음' : 'MY 채보 녹음하기'),
     s.charts.my &&
       h(
         'button',
         {
           class: 'btn small ghost',
           onClick: async () => {
-            if (!confirm(`"${s.title}" 의 MY 채보를 지울까요?`)) return;
+            if (!(await ask(`"${s.title}"의 MY 채보를 지울까요?`, '지우기'))) return;
             await removeMyChart(s);
             showSelect();
           },
@@ -116,7 +128,7 @@ function songCard(s: SongEntry): HTMLElement {
         {
           class: 'btn small ghost danger',
           onClick: async () => {
-            if (!confirm(`"${s.title}" 을(를) 목록에서 지울까요? (MY 채보와 기록도 함께 지워져요)`)) return;
+            if (!(await ask(`"${s.title}"을(를) 지울까요? MY 채보와 기록도 함께 지워져요.`, '지우기'))) return;
             await removeCustomSong(s);
             showSelect();
           },
@@ -160,7 +172,7 @@ function modeSwitch(): HTMLElement {
       },
       label,
     );
-  return h('div', { class: 'mode-switch', role: 'group', 'aria-label': '플레이 모드' }, btn('talk', '🗣 통역 모드'), btn('lane', '🎹 4레인'));
+  return h('div', { class: 'mode-switch', role: 'group', 'aria-label': '플레이 모드' }, btn('talk', '통역 모드'), btn('lane', '4레인'));
 }
 
 function showSelect(): void {
@@ -176,8 +188,8 @@ function showSelect(): void {
       h(
         'div',
         { class: 'topbar-actions' },
-        h('button', { class: 'btn small primary', onClick: showImport }, '+ 내 노래'),
-        h('button', { class: 'btn small', onClick: showSettings }, '⚙ 설정'),
+        h('button', { class: 'btn small primary', onClick: showImport }, '내 노래 추가'),
+        h('button', { class: 'btn small', onClick: showSettings }, '설정'),
       ),
     ),
     h(
@@ -188,8 +200,8 @@ function showSelect(): void {
         ? h(
             'button',
             { class: 'empty-card', onClick: showImport },
-            h('strong', {}, '+ 내 노래 불러오기'),
-            h('span', {}, '가지고 있는 음악 파일을 넣으면 박자를 분석해서 채보를 자동으로 만들어 드려요'),
+            h('strong', {}, '내 노래 불러오기'),
+            h('span', {}, '음악 파일을 넣으면 박자를 분석해 채보를 만들어요'),
           )
         : null,
       ...mine.map(songCard),
@@ -201,11 +213,11 @@ function showSelect(): void {
       { class: 'hint' },
       settings.mode === 'talk'
         ? isTouch
-          ? '왼쪽에서 오는 말은 화면 왼쪽, 오른쪽에서 오는 말은 화면 오른쪽을 터치! 큰 구슬은 끝까지 누르고 있기'
-          : '왼쪽에서 오는 말은 F, 오른쪽에서 오는 말은 J · Esc 일시정지 · 큰 구슬은 끝까지 누르고 있기'
+          ? '왼쪽에서 온 말은 화면 왼쪽, 오른쪽에서 온 말은 화면 오른쪽을 터치'
+          : '왼쪽에서 온 말은 F, 오른쪽에서 온 말은 J · Esc 일시정지'
         : isTouch
-          ? '레인을 터치해서 노트를 치세요. 롱노트는 끝까지 누르고 있기!'
-          : '키보드 D F J K (또는 방향키) · Esc 일시정지 · 롱노트는 끝까지 누르고 있기',
+          ? '레인을 터치해서 노트를 치세요. 롱노트는 끝까지 누르고 있기'
+          : 'D F J K (또는 방향키) · Esc 일시정지 · 롱노트는 끝까지 누르고 있기',
     ),
   );
   setScreen(el, (e) => {
@@ -229,8 +241,8 @@ async function loadingScreen(s: SongEntry, text: string): Promise<AudioBuffer | 
     return buffer;
   } catch (err) {
     console.error(err);
-    alert('음원을 불러오지 못했어요.');
     showSelect();
+    void notice('음원을 불러오지 못했어요.');
     return null;
   }
 }
@@ -252,6 +264,8 @@ async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
     onRetry: () => void startGame(s, kind),
   });
   active = game;
+  // 개발 중 자동 테스트용
+  if (import.meta.env.DEV) (window as unknown as { __game?: unknown }).__game = game;
   await game.start();
 }
 
@@ -269,7 +283,7 @@ async function startRecorder(s: SongEntry): Promise<void> {
         await setMyChart(s, notes);
       } catch (err) {
         console.error(err);
-        alert('채보를 저장하지 못했어요.');
+        void notice('채보를 저장하지 못했어요.');
         return;
       }
       if (play) void startGame(s, 'my');
@@ -292,7 +306,7 @@ function showResult(s: SongEntry, r: ResultData): void {
     h('div', { class: `rank rank-${r.rank}` }, r.rank),
     badge && h('div', { class: 'badge' }, badge),
     h('div', { class: 'result-score' }, r.score.toLocaleString()),
-    isNew && h('div', { class: 'new-best' }, 'NEW BEST!'),
+    isNew && h('div', { class: 'new-best' }, '최고 기록'),
     r.note && h('p', { class: 'result-note' }, r.note),
     r.autoplay && h('div', { class: 'hint' }, '오토플레이 기록은 저장되지 않아요'),
     h(
@@ -351,14 +365,14 @@ function showSettings(): void {
   const el = h(
     'div',
     { class: 'screen settings-screen' },
-    h('header', { class: 'topbar' }, h('h2', {}, '설정'), h('button', { class: 'btn small', onClick: showSelect }, '← 돌아가기')),
+    h('header', { class: 'topbar' }, h('h2', {}, '설정'), h('button', { class: 'btn small', onClick: showSelect }, '돌아가기')),
     h(
       'div',
       { class: 'settings' },
       slider('노트 속도', 1, 10, 0.5, () => settings.speed, (v) => (settings.speed = v), (v) => v.toFixed(1)),
       slider('싱크 보정', -250, 250, 5, () => settings.offsetMs, (v) => (settings.offsetMs = v), (v) => `${v > 0 ? '+' : ''}${v} ms`),
       h('p', { class: 'hint left' }, '노트를 정확히 쳤는데 SLOW 가 많이 뜨면 +, FAST 가 많이 뜨면 − 쪽으로 옮기세요.'),
-      h('button', { class: 'btn', onClick: showCalibration }, '🎧 싱크 자동 측정'),
+      h('button', { class: 'btn', onClick: showCalibration }, '싱크 자동 측정'),
       toggle('타격음', '노트를 칠 때 클릭음 재생', () => settings.hitSound, (v) => (settings.hitSound = v)),
       toggle('오토플레이', '자동으로 연주 (채보 구경용)', () => settings.autoplay, (v) => (settings.autoplay = v)),
     ),

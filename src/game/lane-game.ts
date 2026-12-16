@@ -1,5 +1,6 @@
 // 4레인 낙하형 노트 모드의 화면. 판정·입력·싱크는 RhythmSession 이 담당한다.
 
+import { font } from '../ui/theme';
 import { LANE_COUNT, type Chart } from '../chart/types';
 import type { Settings } from '../storage';
 import { easeOut, laneForKey, Playfield, withAlpha, type GameSong } from './field';
@@ -128,9 +129,9 @@ class LaneView implements SessionView {
       g.translate(cx, H * 0.36);
       g.scale(bump, bump);
       g.fillStyle = 'rgba(255,255,255,0.92)';
-      g.font = '800 54px system-ui, sans-serif';
+      g.font = font(800, 54);
       g.fillText(String(combo), 0, 0);
-      g.font = '600 13px system-ui, sans-serif';
+      g.font = font(600, 13);
       g.fillStyle = 'rgba(255,255,255,0.55)';
       g.fillText('COMBO', 0, 38);
       g.restore();
@@ -144,7 +145,7 @@ class LaneView implements SessionView {
       g.globalAlpha = a;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = '800 34px system-ui, sans-serif';
+      g.font = font(800, 34);
       g.fillStyle = '#fff';
       g.fillText(t < -0.6 ? 'READY' : 'GO!', cx, H * 0.36);
       g.restore();
@@ -158,7 +159,7 @@ class LaneView implements SessionView {
       g.save();
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = '900 36px system-ui, sans-serif';
+      g.font = font(900, 36);
       g.fillStyle = r.fullCombo ? s.opts.song.accent2 : '#fff';
       g.fillText(r.allPerfect ? 'ALL PERFECT' : r.fullCombo ? 'FULL COMBO' : 'CLEAR', cx, H * 0.45);
       g.restore();

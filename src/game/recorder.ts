@@ -3,6 +3,7 @@
 //  - 저장할 때 박자 격자(8분/16분)에 맞춰 정리(스냅)할 수 있다
 //  - "기존 노트 유지"를 켜면 여러 번에 나눠 겹쳐 녹음할 수 있다 (예: 1번째엔 왼손, 2번째엔 오른손)
 
+import { font } from '../ui/theme';
 import { AudioClock, getAudio, playHitSound } from '../audio/engine';
 import { LANE_COUNT, type ChartNote } from '../chart/types';
 import type { Settings } from '../storage';
@@ -61,7 +62,7 @@ export class TapRecorder {
   ) {
     container.replaceChildren(this.root);
     this.field = new Playfield(this.root, opts.song, opts.settings.speed, 0.6);
-    this.stopBtn = h('button', { class: 'pause-btn wide', 'aria-label': '녹음 정지', onClick: () => this.stop() }, '■ 정지');
+    this.stopBtn = h('button', { class: 'pause-btn wide', 'aria-label': '녹음 정지', onClick: () => this.stop() }, '정지');
     this.stopBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.stopBtn.hidden = true;
     this.root.append(this.field.canvas, this.stopBtn);
@@ -277,7 +278,7 @@ export class TapRecorder {
       h('label', { class: 'rec-row' }, h('span', {}, '시작 위치'), startIn, startOut),
       existing.length > 0 &&
         h('label', { class: 'rec-row toggle' }, h('span', {}, `기존 노트 ${existing.length}개 유지 (겹쳐 녹음)`), keep),
-      h('button', { class: 'btn primary', onClick: () => void this.begin() }, '● 녹음 시작'),
+      h('button', { class: 'btn primary', onClick: () => void this.begin() }, '녹음 시작'),
       h('button', { class: 'btn', onClick: () => this.opts.onExit() }, '나가기'),
     );
     this.setOverlay(panel);
@@ -340,17 +341,15 @@ export class TapRecorder {
     const cx = f.fieldX + f.fieldW / 2;
     if (this.state === 'recording') {
       g.save();
-      g.shadowColor = 'rgba(0,0,0,0.9)';
-      g.shadowBlur = 8;
-      g.font = '800 18px system-ui, sans-serif';
+      g.font = font(800, 18);
       g.fillStyle = Math.floor(now / 500) % 2 ? '#ff4d6d' : '#ff99aa';
-      g.fillText(`● REC  ${this.recorded.length}`, cx, 32);
-      g.font = '500 13px system-ui, sans-serif';
+      g.fillText(`REC  ${this.recorded.length}`, cx, 32);
+      g.font = font(500, 13);
       g.fillStyle = 'rgba(255,255,255,0.7)';
       g.fillText(`${fmt(Math.max(0, t))} / ${fmt(this.opts.song.length)}`, cx, 56);
       g.restore();
       if (t < this.startPos + 0.6) {
-        g.font = '800 30px system-ui, sans-serif';
+        g.font = font(800, 30);
         g.fillStyle = '#fff';
         g.fillText(t < this.startPos - 0.5 ? 'READY' : 'GO!', cx, f.H * 0.36);
         f.drawKeyLabels(1);
