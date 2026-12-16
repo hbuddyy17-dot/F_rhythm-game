@@ -129,9 +129,9 @@ class LaneView implements SessionView {
       g.translate(cx, H * 0.36);
       g.scale(bump, bump);
       g.fillStyle = 'rgba(255,255,255,0.92)';
-      g.font = font(800, 54);
+      g.font = font(800, 48);
       g.fillText(String(combo), 0, 0);
-      g.font = font(600, 13);
+      g.font = font(600, 12);
       g.fillStyle = 'rgba(255,255,255,0.55)';
       g.fillText('COMBO', 0, 38);
       g.restore();
@@ -145,7 +145,7 @@ class LaneView implements SessionView {
       g.globalAlpha = a;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = font(800, 34);
+      g.font = font(800, 36);
       g.fillStyle = '#fff';
       g.fillText(t < -0.6 ? 'READY' : 'GO!', cx, H * 0.36);
       g.restore();

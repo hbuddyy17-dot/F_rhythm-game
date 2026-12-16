@@ -341,15 +341,15 @@ export class TapRecorder {
     const cx = f.fieldX + f.fieldW / 2;
     if (this.state === 'recording') {
       g.save();
-      g.font = font(800, 18);
+      g.font = font(800, 24);
       g.fillStyle = Math.floor(now / 500) % 2 ? '#ff4d6d' : '#ff99aa';
       g.fillText(`REC  ${this.recorded.length}`, cx, 32);
-      g.font = font(500, 13);
+      g.font = font(500, 12);
       g.fillStyle = 'rgba(255,255,255,0.7)';
       g.fillText(`${fmt(Math.max(0, t))} / ${fmt(this.opts.song.length)}`, cx, 56);
       g.restore();
       if (t < this.startPos + 0.6) {
-        g.font = font(800, 30);
+        g.font = font(800, 36);
         g.fillStyle = '#fff';
         g.fillText(t < this.startPos - 0.5 ? 'READY' : 'GO!', cx, f.H * 0.36);
         f.drawKeyLabels(1);

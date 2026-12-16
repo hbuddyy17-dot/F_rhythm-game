@@ -2,7 +2,7 @@
 // 게임(LaneGame)과 탭 녹음(TapRecorder)이 같은 모습·같은 조작을 갖도록 공유한다.
 
 import { LANE_COUNT } from '../chart/types';
-import { font } from '../ui/theme';
+import { CREAM, font, GREEN, BLUE, INK, PLUM, PLUM2, PURPLE, SALMON, WHITE, YELLOW } from '../ui/theme';
 
 export const DEFAULT_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
 const ALT_KEYS = ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'];
@@ -54,7 +54,7 @@ export class Playfield {
     /** 판정선 높이 (화면 비율). 녹음 화면은 지나간 노트를 보여주려고 더 위에 둔다 */
     private readonly judgeRatio?: number,
   ) {
-    this.laneColors = [song.accent2, song.accent, song.accent, song.accent2];
+    this.laneColors = [GREEN, BLUE, YELLOW, SALMON];
     this.resize();
     window.addEventListener('resize', this.resize);
   }
@@ -112,9 +112,14 @@ export class Playfield {
     const downbeat = ((Math.floor(beat) % 4) + 4) % 4 === 0;
     const pulse = t >= 0 && t < song.length ? Math.exp(-frac * 5) * (downbeat ? 1 : 0.55) : 0;
 
-    g.fillStyle = '#16161a';
+    g.fillStyle = PLUM;
     g.fillRect(0, 0, W, H);
-    g.fillStyle = '#222228';
+    g.fillStyle = PLUM2;
+    const cell = 24;
+    for (let y = 0; y < H; y += cell) for (let x = ((y / cell) % 2) * cell; x < W; x += cell * 2) g.fillRect(x, y, cell, cell);
+    g.fillStyle = INK;
+    g.fillRect(fieldX - 3, 0, fieldW + 6, H);
+    g.fillStyle = '#2f1d31';
     g.fillRect(fieldX, 0, fieldW, H);
 
     if (s.grid) {
@@ -130,7 +135,7 @@ export class Playfield {
 
     for (let l = 0; l <= LANE_COUNT; l++) {
       const x = fieldX + l * laneW;
-      g.fillStyle = l === 0 || l === LANE_COUNT ? withAlpha('#ffffff', 0.25 + 0.5 * pulse) : 'rgba(255,255,255,0.08)';
+      g.fillStyle = l === 0 || l === LANE_COUNT ? withAlpha(PURPLE, 0.5 + 0.5 * pulse) : 'rgba(255,250,243,0.08)';
       g.fillRect(x - 1, 0, 2, H);
     }
 
@@ -148,12 +153,16 @@ export class Playfield {
       }
     }
 
-    g.fillStyle = '#fff';
+    g.fillStyle = INK;
+    g.fillRect(fieldX, judgeY - 4, fieldW, 8);
+    g.fillStyle = WHITE;
     g.fillRect(fieldX, judgeY - 2, fieldW, 4);
     for (let l = 0; l < LANE_COUNT; l++) {
-      g.fillStyle = s.pressed[l] ? withAlpha(this.laneColors[l], 0.55) : 'rgba(255,255,255,0.06)';
-      roundRect(g, fieldX + l * laneW + 4, judgeY + 8, laneW - 8, Math.min(48, H - judgeY - 16), 10);
-      g.fill();
+      const ph = Math.min(48, H - judgeY - 16);
+      g.fillStyle = INK;
+      g.fillRect(fieldX + l * laneW + 4, judgeY + 8, laneW - 8, ph + (s.pressed[l] ? 0 : 4));
+      g.fillStyle = s.pressed[l] ? this.laneColors[l] : CREAM;
+      g.fillRect(fieldX + l * laneW + 7, judgeY + 11 + (s.pressed[l] ? 2 : 0), laneW - 14, ph - 6);
     }
   }
 
@@ -180,12 +189,12 @@ export class Playfield {
     const y = headY - noteH / 2;
     g.save();
     g.globalAlpha = alpha;
+    g.fillStyle = INK;
+    g.fillRect(x - 3, y - 3, w + 6, noteH + 9);
     g.fillStyle = color;
-    roundRect(g, x, y, w, noteH, Math.min(5, noteH / 2));
-    g.fill();
-    g.strokeStyle = '#0d0d10';
-    g.lineWidth = 2;
-    g.stroke();
+    g.fillRect(x, y, w, noteH);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    g.fillRect(x + 3, y + 3, Math.max(3, w * 0.2), 3);
     g.restore();
   }
 
@@ -196,9 +205,11 @@ export class Playfield {
     g.globalAlpha = alpha;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.font = font(700, 18);
+    g.font = font(700, 24);
     for (let l = 0; l < LANE_COUNT; l++) {
-      g.fillStyle = withAlpha(this.laneColors[l], 0.95);
+      g.fillStyle = INK;
+      g.fillText(this.touchUI ? 'TAP' : DEFAULT_KEYS[l].replace('Key', ''), fieldX + (l + 0.5) * laneW, judgeY + 34);
+      g.fillStyle = this.laneColors[l];
       g.fillText(this.touchUI ? 'TAP' : DEFAULT_KEYS[l].replace('Key', ''), fieldX + (l + 0.5) * laneW, judgeY + 32);
     }
     g.restore();
@@ -209,7 +220,7 @@ export class Playfield {
     const progress = Math.max(0, Math.min(1, t / song.length));
     g.fillStyle = 'rgba(255,255,255,0.1)';
     g.fillRect(0, 0, W, 4);
-    g.fillStyle = '#ffffff';
+    g.fillStyle = YELLOW;
     g.fillRect(0, 0, W * progress, 4);
   }
 }

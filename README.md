@@ -44,6 +44,8 @@ npm run build    # dist/ 에 정적 파일 생성 → 아무 웹 호스팅에 �
 - **내 노래 불러오기** — 음악 파일(mp3·m4a·wav·ogg)을 넣으면 BPM·박자를 분석해서 EASY/NORMAL/HARD 채보를 자동 생성
 - **탭 녹음** — 노래를 들으며 직접 눌러서 나만의 `MY` 채보 만들기
 - 일시정지 → 3초 카운트다운 후 재개, 다른 앱으로 전환하면 자동 일시정지
+- **픽셀 아트 화면** — 파스텔 색 + 진한 외곽선, 물결 줄무늬 · 체크무늬 배경, 한글 픽셀 글꼴.
+  통역 모드는 작은 캔버스에 그린 뒤 픽셀 그대로 확대(`image-rendering: pixelated`)해서, 캐릭터와 구슬이 박자에 맞춰 말랑하게 움직입니다.
 
 ## 내 노래 불러오기
 
@@ -77,6 +79,7 @@ src/
   ui/import-screen.ts  내 노래 불러오기 화면
   ui/dialog.ts         확인 창 (브라우저 confirm/alert 대신)
   ui/theme.ts          공용 색 · 글꼴 (style.css 와 맞춤)
+  gfx/pixel.ts         픽셀 아트 도구: 저해상도 캔버스, 외곽선 도형 · 글자, 큰 말랑 글씨, 줄무늬 타일
   library.ts           곡 목록 (내장 곡 + 불러온 곡 + MY 채보)
   db.ts                불러온 음원·MY 채보 저장 (IndexedDB)
   storage.ts           설정 / 최고 기록 (localStorage)
@@ -135,3 +138,8 @@ lead: [
 3. **원버튼 모드** — 한 버튼만으로 박자에 맞춰 길을 따라가는 궤도형, 또는 정해진 박에 한 번 치는 박자 타격형. `game/` 아래에 새 모드를 만들고 오디오 시계·판정·점수는 그대로 재사용
 4. 레인 수 선택(4/5/6키), 노트 스킨, 배경 연출(곡 구간별 이펙트)
 5. 모바일 앱 패키징 (Capacitor 등으로 Android/iOS 빌드)
+
+## 글꼴
+
+- [Galmuri](https://github.com/quiple/galmuri) (Galmuri11, Galmuri11 Bold) — SIL Open Font License 1.1. `public/fonts/` 에 들어 있고 라이선스 전문은 `public/fonts/Galmuri-OFL.md`.
+- Black Han Sans (큰 제목 글씨) — Google Fonts, SIL Open Font License 1.1.

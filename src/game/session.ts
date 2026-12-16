@@ -2,7 +2,7 @@
 // 화면(테마)은 SessionView 로 갈아끼운다. 4레인 모드, 통역사 모드 모두 이 엔진 위에서 돈다.
 // → 새 모드를 만들 때는 SessionView 만 새로 만들면 된다.
 
-import { font } from '../ui/theme';
+import { BLUE, font, GREEN, INK, SALMON, WHITE, YELLOW } from '../ui/theme';
 import { AudioClock, getAudio, playHitSound } from '../audio/engine';
 import type { ChartKind, ChartNote } from '../chart/types';
 import type { Settings } from '../storage';
@@ -391,21 +391,39 @@ export class RhythmSession {
   private showPauseMenu(): void {
     const ov = document.createElement('div');
     ov.className = 'pause-overlay';
-    ov.innerHTML = `<div class="pause-panel"><h2>일시정지</h2></div>`;
+    ov.innerHTML = `<div class="pause-panel" role="menu"><h2>일시정지!</h2></div>`;
     const panel = ov.firstElementChild as HTMLDivElement;
-    const mk = (label: string, cls: string, fn: () => void) => {
+    const items: HTMLButtonElement[] = [];
+    const mk = (label: string, fn: () => void) => {
       const b = document.createElement('button');
-      b.className = `btn ${cls}`;
+      b.className = 'menu-item';
+      b.setAttribute('role', 'menuitem');
       b.textContent = label;
       b.addEventListener('click', fn);
+      b.addEventListener('pointerenter', () => b.focus());
       panel.append(b);
+      items.push(b);
       return b;
     };
-    mk('계속하기', 'primary', () => this.resume()).focus();
-    mk('다시 시작', '', () => this.opts.onRetry());
-    mk('곡 선택으로', '', () => this.opts.onQuit());
+    mk('계속하기', () => this.resume());
+    mk('다시 시작', () => this.opts.onRetry());
+    mk('곡 선택으로', () => this.opts.onQuit());
+    const help = document.createElement('p');
+    help.className = 'menu-help';
+    help.textContent = '↑↓ 고르기 · Enter 확인 · Esc 계속';
+    panel.append(help);
+    // 방향키로 메뉴 고르기
+    ov.addEventListener('keydown', (e) => {
+      if (e.code !== 'ArrowUp' && e.code !== 'ArrowDown') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = (i + (e.code === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
+    });
     ov.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.root.append(ov);
+    items[0].focus({ focusVisible: true } as FocusOptions);
     this.overlay = ov;
   }
 }
@@ -413,11 +431,24 @@ export class RhythmSession {
 // ───────────────────────── 모드 공용 HUD 조각 ─────────────────────────
 
 export const JUDGE_COLORS: Record<Judgment, string> = {
-  perfect: '#fff27a',
-  great: '#7affc1',
-  good: '#8fb6ff',
-  miss: '#ff5a6e',
+  perfect: YELLOW,
+  great: GREEN,
+  good: BLUE,
+  miss: SALMON,
 };
+
+/** 진한 외곽선이 있는 글자 */
+function outlined(g: CanvasRenderingContext2D, str: string, x: number, y: number, w = 6): void {
+  g.lineJoin = 'miter';
+  g.miterLimit = 2;
+  const fill = g.fillStyle;
+  g.strokeStyle = INK;
+  g.lineWidth = w;
+  g.strokeText(str, x, y + w / 2);
+  g.strokeText(str, x, y);
+  g.fillStyle = fill;
+  g.fillText(str, x, y);
+}
 
 /** 판정 글자 (PERFECT / FAST·SLOW) */
 export function drawJudgeText(g: CanvasRenderingContext2D, s: RhythmSession, now: number, x: number, y: number, missLabel = 'MISS'): void {
@@ -429,13 +460,13 @@ export function drawJudgeText(g: CanvasRenderingContext2D, s: RhythmSession, now
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.globalAlpha = 1 - Math.max(0, (p - 0.6) / 0.4);
-  g.font = font(900, 30);
+  g.font = font(900, 36);
   g.fillStyle = JUDGE_COLORS[j];
-  g.fillText(j === 'miss' ? missLabel : j.toUpperCase(), x, yy);
+  outlined(g, j === 'miss' ? missLabel : j.toUpperCase(), x, yy);
   if (j === 'great' || j === 'good') {
-    g.font = font(700, 13);
-    g.fillStyle = dt < 0 ? '#6fd3ff' : '#ff9d6f';
-    g.fillText(dt < 0 ? 'FAST' : 'SLOW', x, yy + 26);
+    g.font = font(700, 24);
+    g.fillStyle = dt < 0 ? BLUE : SALMON;
+    outlined(g, dt < 0 ? 'FAST' : 'SLOW', x, yy + 32, 4);
   }
   g.restore();
 }
@@ -445,15 +476,15 @@ export function drawScore(g: CanvasRenderingContext2D, s: RhythmSession, x: numb
   g.save();
   g.textAlign = align;
   g.textBaseline = 'middle';
-  g.fillStyle = '#fff';
-  g.font = font(700, 26);
-  g.fillText(String(s.score.score()).padStart(7, '0'), x, y);
-  g.font = font(500, 13);
-  g.fillStyle = 'rgba(255,255,255,0.65)';
-  g.fillText(`${s.score.accuracy().toFixed(2)}%`, x, y + 24);
+  g.fillStyle = WHITE;
+  g.font = font(700, 24);
+  outlined(g, String(s.score.score()).padStart(7, '0'), x, y, 5);
+  g.font = font(500, 24);
+  g.fillStyle = YELLOW;
+  outlined(g, `${s.score.accuracy().toFixed(2)}%`, x, y + 30, 5);
   if (s.settings.autoplay) {
     g.fillStyle = autoColor;
-    g.fillText('AUTO PLAY', x, y + 44);
+    outlined(g, '오토', x, y + 58, 5);
   }
   g.restore();
 }
@@ -463,12 +494,12 @@ export function drawCountdown(g: CanvasRenderingContext2D, s: RhythmSession, now
   if (s.state !== 'countdown') return;
   const left = Math.ceil((s.countdownEnd - now) / 1000);
   g.save();
-  g.fillStyle = 'rgba(0,0,0,0.45)';
+  g.fillStyle = 'rgba(61,38,56,0.6)';
   g.fillRect(0, 0, W, H);
-  g.fillStyle = '#fff';
+  g.fillStyle = YELLOW;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = font(900, 72);
-  g.fillText(String(Math.max(1, left)), W / 2, H / 2);
+  outlined(g, String(Math.max(1, left)), W / 2, H / 2, 8);
   g.restore();
 }

@@ -120,12 +120,11 @@ export async function removeCustomSong(song: SongEntry): Promise<void> {
 }
 
 const PALETTE: Array<[string, string]> = [
-  ['#2b54ff', '#ff5a1f'],
-  ['#0b7a75', '#e6a100'],
-  ['#d00026', '#ffb000'],
-  ['#6a3fd1', '#1fb5a6'],
-  ['#e8590c', '#3d6bff'],
-  ['#1f7a3a', '#ff5a1f'],
+  ['#7ed691', '#74aeec'],
+  ['#74aeec', '#eccb67'],
+  ['#eccb67', '#e4846e'],
+  ['#e4846e', '#b689e0'],
+  ['#b689e0', '#7ed691'],
 ];
 
 export function pickColors(seed: string): [string, string] {

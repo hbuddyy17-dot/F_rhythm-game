@@ -10,7 +10,9 @@ import { TapRecorder } from './game/recorder';
 import { builtinSongs, customSongs, refreshLibrary, removeCustomSong, removeMyChart, setMyChart, type SongEntry } from './library';
 import { getBest, loadSettings, saveBest, saveSettings, type Settings } from './storage';
 import { h } from './ui/dom';
+import { chunky, waveTile } from './gfx/pixel';
 import { ask, notice } from './ui/dialog';
+import { BLUE, GREEN, PINK, PURPLE, RAINBOW, SALMON, STRIPE, WHITE, YELLOW } from './ui/theme';
 import { buildImportScreen } from './ui/import-screen';
 
 const KIND_LABEL: Record<ChartKind, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', my: 'MY' };
@@ -58,10 +60,14 @@ function showTitle(): void {
     await refreshLibrary();
     showSelect();
   };
+  const logo = h('div', { class: 'logo-wrap', role: 'img', 'aria-label': 'F RHYTHM' });
+  const drawLogo = () => logo.replaceChildren(pixelImage(chunky('F RHYTHM', 36, RAINBOW, 2, 4), 4, 'logo'));
+  drawLogo();
+  void document.fonts?.load('36px "Black Han Sans"').then(drawLogo, () => {});
   const el = h(
     'div',
-    { class: 'screen title-screen' },
-    h('h1', { class: 'logo' }, 'F RHYTHM'),
+    { class: 'screen title-screen wavy', onPointerdown: () => void go() },
+    logo,
     !isTouch &&
       h(
         'p',
@@ -71,14 +77,32 @@ function showTitle(): void {
         h('span', { class: 'key' }, 'J'),
         '오른쪽에서 온 말',
       ),
-    h('button', { class: 'btn primary', onClick: () => void go() }, '시작'),
+    h('button', { class: 'press', onClick: () => void go() }, isTouch ? '화면을 눌러 시작!' : '아무 키나 누르세요!'),
   );
+  wavy(el);
   setScreen(el, (e) => {
-    if (!e.repeat && (e.code === 'Enter' || e.code === 'Space')) {
+    if (!e.repeat) {
       e.preventDefault();
       void go();
     }
   });
+}
+
+/** 분홍 물결 배경 (게임 화면과 같은 무늬를 3배로 키워서) */
+let waveUrl = '';
+function wavy(el: HTMLElement): void {
+  waveUrl ||= waveTile(PINK, STRIPE, 40, 56, 4).toDataURL();
+  el.style.setProperty('--wave', `url(${waveUrl})`);
+}
+
+/** 작은 픽셀 캔버스를 정수배로 키워 보여 주는 요소 */
+function pixelImage(src: HTMLCanvasElement, scale: number, cls: string): HTMLCanvasElement {
+  const c = h('canvas', { class: `pixel ${cls}` }) as HTMLCanvasElement;
+  c.width = src.width;
+  c.height = src.height;
+  c.getContext('2d')!.drawImage(src, 0, 0);
+  c.style.width = `min(92vw, ${src.width * scale}px)`;
+  return c;
 }
 
 // ───────────────────────── 곡 선택 ─────────────────────────
@@ -235,7 +259,7 @@ function showImport(): void {
 }
 
 async function loadingScreen(s: SongEntry, text: string): Promise<AudioBuffer | null> {
-  setScreen(h('div', { class: 'screen loading-screen', style: accentStyle(s) }, h('div', { class: 'spinner' }), h('p', {}, text)));
+  setScreen(h('div', { class: 'screen loading-screen', style: accentStyle(s) }, h('div', { class: 'spinner', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('p', {}, text)));
   try {
     const [buffer] = await Promise.all([s.loadBuffer(), unlockAudio()]);
     return buffer;
@@ -298,25 +322,31 @@ async function startRecorder(s: SongEntry): Promise<void> {
 function showResult(s: SongEntry, r: ResultData): void {
   const isNew = saveBest(r);
   const retry = () => void startGame(s, r.difficulty);
-  const badge = r.allPerfect ? 'ALL PERFECT' : r.fullCombo ? 'FULL COMBO' : null;
+  const head = r.allPerfect ? '올 퍼펙트!' : r.fullCombo ? '풀 콤보!' : '클리어!';
+  const rankColor = { S: YELLOW, A: GREEN, B: BLUE, C: PURPLE, D: SALMON }[r.rank];
+  const heading = h('div', { class: 'result-head', role: 'img', 'aria-label': `${head} 랭크 ${r.rank}` });
+  const drawHead = () =>
+    heading.replaceChildren(pixelImage(chunky(head, 28, RAINBOW, 2, 3), 3, 'result-logo'), pixelImage(chunky(r.rank, 40, [rankColor, WHITE], 2, 4), 2, 'result-logo'));
+  drawHead();
+  void document.fonts?.load('36px "Black Han Sans"').then(drawHead, () => {});
   const el = h(
     'div',
-    { class: 'screen result-screen', style: accentStyle(s) },
+    { class: 'screen result-screen' },
     h('p', { class: 'result-song' }, `${s.title} · ${KIND_LABEL[r.difficulty]}`),
-    h('div', { class: `rank rank-${r.rank}` }, r.rank),
-    badge && h('div', { class: 'badge' }, badge),
+    heading,
+    r.note && h('p', { class: 'result-note' }, `"${r.note}"`),
+    h('p', { class: 'result-label' }, '점수:'),
     h('div', { class: 'result-score' }, r.score.toLocaleString()),
-    isNew && h('div', { class: 'new-best' }, '최고 기록'),
-    r.note && h('p', { class: 'result-note' }, r.note),
+    isNew && h('div', { class: 'new-best' }, '최고 기록!'),
     r.autoplay && h('div', { class: 'hint' }, '오토플레이 기록은 저장되지 않아요'),
     h(
       'div',
       { class: 'result-grid' },
-      stat('정확도', `${r.accuracy.toFixed(2)}%`),
-      stat('최대 콤보', `${r.maxCombo} / ${r.total}`),
-      ...JUDGMENTS.map((j) => stat(j.toUpperCase(), String(r.counts[j]), `j-${j}`)),
-      stat('FAST', String(r.fast), 'j-fast'),
-      stat('SLOW', String(r.slow), 'j-slow'),
+      stat('정확도:', `${r.accuracy.toFixed(2)}%`),
+      stat('콤보:', `${r.maxCombo}/${r.total}`),
+      ...JUDGMENTS.map((j) => stat(`${j === 'miss' ? 'MISS' : j.toUpperCase()}:`, String(r.counts[j]), `j-${j}`)),
+      stat('빠름:', String(r.fast)),
+      stat('느림:', String(r.slow)),
     ),
     h(
       'div',
