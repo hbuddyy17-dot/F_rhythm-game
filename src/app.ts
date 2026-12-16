@@ -201,7 +201,7 @@ function modeSwitch(): HTMLElement {
       },
       label,
     );
-  return h('div', { class: 'mode-switch', role: 'group', 'aria-label': '플레이 모드' }, btn('talk', '통역 모드'), btn('lane', '4레인'));
+  return h('div', { class: 'mode-switch', role: 'group', 'aria-label': '플레이 모드' }, btn('talk', '통역 모드'), btn('lane', '6레인'));
 }
 
 function showSelect(): void {
@@ -245,8 +245,8 @@ function showSelect(): void {
           ? '왼쪽에서 온 말은 화면 왼쪽, 오른쪽에서 온 말은 화면 오른쪽을 터치'
           : '왼쪽에서 온 말은 F, 오른쪽에서 온 말은 J · Esc 일시정지'
         : isTouch
-          ? '레인을 터치해서 노트를 치세요. 롱노트는 끝까지 누르고 있기'
-          : 'D F J K (또는 방향키) · Esc 일시정지 · 롱노트는 끝까지 누르고 있기',
+          ? '가로 화면 · 레인 터치 · 화살표 노트는 위로 튕기기 · 롱노트는 끝까지 누르기'
+          : 'S D F J K L · Esc 일시정지 · 롱노트는 끝까지 누르기 · 화살표 노트도 키로 치면 돼요',
     ),
   );
   setScreen(el, (e) => {
@@ -276,13 +276,67 @@ async function loadingScreen(s: SongEntry, text: string): Promise<AudioBuffer | 
   }
 }
 
+/**
+ * 6레인은 가로 화면용. 휴대폰을 세로로 들고 있으면 가로로 돌릴 때까지 안내 화면을 보여 준다.
+ * (안드로이드 크롬은 전체 화면 + 가로 고정을 먼저 시도한다. 클릭 처리 중에 불러야 한다)
+ */
+function tryLockLandscape(): void {
+  if (!isTouch || window.innerWidth > window.innerHeight) return;
+  const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+  const el = document.documentElement;
+  if (!el.requestFullscreen || !orientation?.lock) return;
+  void el
+    .requestFullscreen()
+    .then(() => orientation.lock?.('landscape'))
+    .catch(() => {});
+}
+
+function waitForLandscape(s: SongEntry): Promise<boolean> {
+  if (!isTouch || window.innerWidth > window.innerHeight) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const check = () => {
+      if (window.innerWidth <= window.innerHeight) return;
+      window.removeEventListener('resize', check);
+      resolve(true);
+    };
+    window.addEventListener('resize', check);
+    setScreen(
+      h(
+        'div',
+        { class: 'screen rotate-screen wavy', style: accentStyle(s) },
+        h('div', { class: 'rotate-phone', 'aria-hidden': 'true' }),
+        h('p', { class: 'rotate-title' }, '휴대폰을 가로로 돌려 주세요'),
+        h('p', { class: 'rotate-sub' }, '6레인은 가로 화면에서 플레이해요'),
+        h(
+          'button',
+          {
+            class: 'btn',
+            onClick: () => {
+              window.removeEventListener('resize', check);
+              resolve(false);
+              showSelect();
+            },
+          },
+          '곡 선택으로',
+        ),
+      ),
+    );
+    wavy(app.firstElementChild as HTMLElement);
+  });
+}
+
 async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
   const chart = s.charts[kind];
   if (!chart) return;
+  const lane = settings.mode !== 'talk';
+  if (lane) {
+    tryLockLandscape();
+    if (!(await waitForLandscape(s))) return;
+  }
   const buffer = await loadingScreen(s, `${s.title} 준비 중…`);
   if (!buffer) return;
   setScreen(h('div', { class: 'screen game-screen' }));
-  const create = settings.mode === 'talk' ? createTalkGame : createLaneGame;
+  const create = lane ? createLaneGame : createTalkGame;
   const game = create(app.firstElementChild as HTMLElement, {
     song: s,
     chart,
@@ -299,6 +353,8 @@ async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
 }
 
 async function startRecorder(s: SongEntry): Promise<void> {
+  tryLockLandscape();
+  if (!(await waitForLandscape(s))) return;
   const buffer = await loadingScreen(s, `${s.title} 녹음 준비 중…`);
   if (!buffer) return;
   setScreen(h('div', { class: 'screen game-screen' }));

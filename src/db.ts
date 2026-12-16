@@ -13,6 +13,8 @@ export interface CustomSongMeta {
   accent: string;
   accent2: string;
   charts: Record<Difficulty, Chart>;
+  /** 채보의 레인 수 (없으면 예전 4레인) */
+  lanes?: number;
   createdAt: number;
 }
 
@@ -20,6 +22,8 @@ export interface MyChart {
   songId: string;
   notes: ChartNote[];
   updatedAt: number;
+  /** 채보의 레인 수 (없으면 예전 4레인) */
+  lanes?: number;
 }
 
 const DB_NAME = 'frhythm';

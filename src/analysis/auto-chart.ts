@@ -1,10 +1,10 @@
-// 분석 결과(온셋·박자) → 난이도별 4레인 채보.
+// 분석 결과(온셋·박자) → 난이도별 레인 채보.
 //  1) 박자 격자(EASY 4분, NORMAL 8분, HARD 16분) 위의 각 칸에 "여기서 소리가 얼마나 튀는가" 점수를 매기고
 //  2) 정박·마디 첫 박에 가산점을 준 뒤
 //  3) 점수 높은 칸부터 목표 밀도만큼 고른다
 //  4) 소리의 높낮이(스펙트럼 무게중심) 변화를 따라 레인을 배치하고, 길게 울리는 곳은 롱노트로
 
-import { contourLane, LaneAllocator, oppositeLane } from '../chart/lanes';
+import { addFlicks, CENTER_LANE, contourLane, LaneAllocator, oppositeLane } from '../chart/lanes';
 import { DIFFICULTIES, levelOf, type Chart, type ChartNote, type Difficulty } from '../chart/types';
 import type { Features } from './features';
 
@@ -92,7 +92,7 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
   const lanes = new LaneAllocator();
   const centroidOf = (t: number) => Math.log2(Math.max(50, meanAround(f.centroid, t, t + 0.06)));
   const lowRef = percentile(Float32Array.from(picked.map((c) => c.low)), 0.9);
-  let prevLane = 1;
+  let prevLane = CENTER_LANE;
   let prevPitch: number | null = null;
   let prevT = -Infinity;
   let holds = 0;
@@ -114,12 +114,12 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
 
     const pitch = centroidOf(c.t);
     let desired: number;
-    if (prevPitch === null) desired = 1;
+    if (prevPitch === null) desired = CENTER_LANE;
     else {
       const diff = pitch - prevPitch;
       if (Math.abs(diff) < 0.12) {
         // 비슷한 높이: 빠르면 연타 대신 옆 레인으로
-        desired = c.t - prevT < spb * 0.75 ? prevLane + (prevLane < 2 ? 1 : -1) : prevLane;
+        desired = c.t - prevT < spb * 0.75 ? prevLane + (prevLane <= CENTER_LANE ? 1 : -1) : prevLane;
       } else {
         desired = contourLane(prevLane, diff, Math.abs(diff) > 0.6);
       }
@@ -143,6 +143,7 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
     }
   }
 
+  addFlicks(notes, spb, difficulty === 'easy');
   return { difficulty, level: levelOf(notes, difficulty), notes };
 }
 

@@ -8,7 +8,7 @@ export interface Settings {
   offsetMs: number;
   hitSound: boolean;
   autoplay: boolean;
-  /** 플레이 모드: 통역(talk) 또는 4레인(lane) */
+  /** 플레이 모드: 통역(talk) 또는 6레인(lane) */
   mode: 'talk' | 'lane';
 }
 

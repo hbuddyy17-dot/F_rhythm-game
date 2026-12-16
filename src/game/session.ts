@@ -1,5 +1,5 @@
 // 모드와 상관없는 리듬 게임 엔진: 오디오 재생·싱크, 입력, 판정, 점수, 일시정지, 결과.
-// 화면(테마)은 SessionView 로 갈아끼운다. 4레인 모드, 통역사 모드 모두 이 엔진 위에서 돈다.
+// 화면(테마)은 SessionView 로 갈아끼운다. 6레인 모드, 통역사 모드 모두 이 엔진 위에서 돈다.
 // → 새 모드를 만들 때는 SessionView 만 새로 만들면 된다.
 
 import { BLUE, font, GREEN, INK, SALMON, WHITE, YELLOW } from '../ui/theme';
@@ -19,6 +19,8 @@ export interface NoteState {
   dur: number;
   end: number;
   hold: boolean;
+  /** 플릭 (탭이면 위로 튕기는 노트, 롱노트면 끝을 튕겨서 마무리) */
+  flick: boolean;
   head: Judgment | null;
   tail: Judgment | null;
   holding: boolean;
@@ -58,6 +60,12 @@ export interface SessionOptions {
 }
 
 export type SessionState = 'playing' | 'paused' | 'countdown' | 'finished';
+type InputSource = 'key' | 'touch' | 'auto';
+
+/** 플릭으로 인정하는 위쪽 이동 거리 (CSS px) */
+function flickDistance(): number {
+  return Math.max(16, Math.min(40, window.innerHeight * 0.035));
+}
 
 export class RhythmSession {
   readonly root: HTMLDivElement;
@@ -81,6 +89,10 @@ export class RhythmSession {
   private readonly endTime: number;
   private readonly autoRelease: number[];
   private readonly pointerLane = new Map<number, number>();
+  /** 손가락별 플릭 기준 높이 (가장 아래로 내려갔던 y) */
+  private readonly pointerBaseY = new Map<number, number>();
+  /** 레인별로 지금 누르고 있는 입력 장치 (터치로 잡은 플릭 롱노트만 튕겨야 끝난다) */
+  private readonly heldBy: InputSource[];
   private readonly keyLane = new Map<string, number>();
   private lastFrame = 0;
   private raf = 0;
@@ -101,6 +113,7 @@ export class RhythmSession {
         dur: n.dur,
         end: n.time + n.dur,
         hold: n.dur > 0,
+        flick: n.flick === true,
         head: null,
         tail: null,
         holding: false,
@@ -113,6 +126,7 @@ export class RhythmSession {
     this.pressed = new Array<boolean>(laneCount).fill(false);
     this.releasedAt = new Array<number>(laneCount).fill(-1e9);
     this.autoRelease = new Array<number>(laneCount).fill(-Infinity);
+    this.heldBy = new Array<InputSource>(laneCount).fill('key');
 
     this.root = document.createElement('div');
     this.root.className = 'game-root';
@@ -131,6 +145,7 @@ export class RhythmSession {
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.root.addEventListener('pointerdown', this.onPointerDown);
+    this.root.addEventListener('pointermove', this.onPointerMove);
     this.root.addEventListener('pointerup', this.onPointerUp);
     this.root.addEventListener('pointercancel', this.onPointerUp);
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -213,6 +228,15 @@ export class RhythmSession {
         if (n.hold) this.applyJudge(n, 'miss', 0, true);
         n.done = true;
       } else if (n.holding && t >= n.end) {
+        if (n.flick && this.heldBy[n.lane] === 'touch') {
+          // 끝에서 위로 튕겨야 한다: 판정 범위가 지나도록 안 튕기면 MISS
+          if (t - n.end > WINDOWS.good) {
+            n.holding = false;
+            n.done = true;
+            this.applyJudge(n, 'miss', 0, true);
+          }
+          continue;
+        }
         n.holding = false;
         n.done = true;
         this.applyJudge(n, 'perfect', 0, true);
@@ -228,28 +252,31 @@ export class RhythmSession {
 
   private autoplay(t: number): void {
     for (let lane = 0; lane < this.pressed.length; lane++) {
-      if (this.pressed[lane] && t >= this.autoRelease[lane]) this.release(lane, t);
+      if (this.pressed[lane] && t >= this.autoRelease[lane]) this.release(lane, t, 'auto');
     }
     for (let i = this.firstActive; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.time > t) break;
       if (n.head === null) {
-        if (this.pressed[n.lane]) this.release(n.lane, n.time);
-        this.press(n.lane, n.time);
+        if (this.pressed[n.lane]) this.release(n.lane, n.time, 'auto');
+        this.press(n.lane, n.time, 'auto');
         this.autoRelease[n.lane] = n.hold ? n.end + 0.01 : t + 0.07;
       }
     }
   }
 
-  private press(lane: number, t: number): void {
+  private press(lane: number, t: number, src: InputSource): void {
     if (this.pressed[lane]) return;
     this.pressed[lane] = true;
+    this.heldBy[lane] = src;
     if (this.opts.settings.hitSound) playHitSound();
 
     for (let i = this.firstActive; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.time - t > WINDOWS.early) break;
       if (n.lane !== lane || n.head !== null || n.done) continue;
+      // 터치로는 플릭 노트를 누르기만 해서는 칠 수 없다 (위로 튕겨야 함)
+      if (src === 'touch' && n.flick && !n.hold) continue;
       const dt = t - n.time;
       const j = judgeOffset(dt);
       if (j === null || (j === 'miss' && this.opts.earlyMiss === false)) continue;
@@ -266,19 +293,53 @@ export class RhythmSession {
     }
   }
 
-  private release(lane: number, t: number): void {
+  private release(lane: number, t: number, src: InputSource): void {
     if (!this.pressed[lane]) return;
     this.pressed[lane] = false;
     this.releasedAt[lane] = performance.now();
+    const n = this.holdingIn(lane, t);
+    if (!n) return;
+    n.holding = false;
+    n.done = true;
+    // 터치로 잡은 플릭 롱노트는 튕기지 않고 떼면 MISS
+    const needFlick = n.flick && src === 'touch' && this.heldBy[lane] === 'touch';
+    const ok = !needFlick && t >= n.end - (this.opts.holdGrace ?? HOLD_RELEASE_GRACE);
+    this.applyJudge(n, ok ? 'perfect' : 'miss', 0, true);
+  }
+
+  private holdingIn(lane: number, t: number): NoteState | null {
     for (let i = this.firstActive; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.time > t) break;
-      if (n.lane === lane && n.holding) {
-        n.holding = false;
-        n.done = true;
-        this.applyJudge(n, t >= n.end - (this.opts.holdGrace ?? HOLD_RELEASE_GRACE) ? 'perfect' : 'miss', 0, true);
-        return;
-      }
+      if (n.lane === lane && n.holding) return n;
+    }
+    return null;
+  }
+
+  /** 터치 플릭 (손가락을 위로 튕김) */
+  private flick(lane: number, t: number): void {
+    // 1) 플릭 롱노트를 잡고 있으면 끝내기
+    const h = this.holdingIn(lane, t);
+    if (h) {
+      if (!h.flick) return;
+      h.holding = false;
+      h.done = true;
+      if (this.opts.settings.hitSound) playHitSound();
+      this.applyJudge(h, t >= h.end - (this.opts.holdGrace ?? HOLD_RELEASE_GRACE) ? 'perfect' : 'miss', 0, true);
+      return;
+    }
+    // 2) 플릭 노트 치기
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time - t > WINDOWS.early) break;
+      if (n.lane !== lane || n.head !== null || n.done || !n.flick || n.hold) continue;
+      const dt = t - n.time;
+      const j = judgeOffset(dt);
+      if (j === null || j === 'miss') return; // 너무 이른 플릭은 무시 (손가락을 정리하는 동작일 수 있음)
+      if (this.opts.settings.hitSound) playHitSound();
+      this.applyJudge(n, j, dt);
+      n.done = true;
+      return;
     }
   }
 
@@ -324,7 +385,7 @@ export class RhythmSession {
     e.preventDefault();
     if (e.repeat || this.state !== 'playing' || this.opts.settings.autoplay) return;
     this.keyLane.set(e.code, lane);
-    this.press(lane, this.songTimeAt(e.timeStamp));
+    this.press(lane, this.songTimeAt(e.timeStamp), 'key');
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -333,7 +394,7 @@ export class RhythmSession {
     this.keyLane.delete(e.code);
     // 같은 레인의 다른 키를 아직 누르고 있으면 떼지 않음
     if ([...this.keyLane.values()].includes(lane)) return;
-    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp));
+    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp), 'key');
     else this.pressed[lane] = false;
   };
 
@@ -343,16 +404,33 @@ export class RhythmSession {
     const lane = this.view.laneAtPointer(e);
     if (lane < 0) return;
     this.pointerLane.set(e.pointerId, lane);
-    this.press(lane, this.songTimeAt(e.timeStamp));
+    this.pointerBaseY.set(e.pointerId, e.clientY);
+    this.press(lane, this.songTimeAt(e.timeStamp), 'touch');
+  };
+
+  /** 위로 튕김 감지: 가장 아래 지점에서 일정 거리 이상 위로 움직이면 플릭 한 번 */
+  private onPointerMove = (e: PointerEvent): void => {
+    const lane = this.pointerLane.get(e.pointerId);
+    if (lane === undefined || this.state !== 'playing') return;
+    const base = this.pointerBaseY.get(e.pointerId) ?? e.clientY;
+    if (e.clientY > base) {
+      this.pointerBaseY.set(e.pointerId, e.clientY);
+      return;
+    }
+    if (base - e.clientY >= flickDistance()) {
+      this.pointerBaseY.set(e.pointerId, e.clientY);
+      this.flick(lane, this.songTimeAt(e.timeStamp));
+    }
   };
 
   private onPointerUp = (e: PointerEvent): void => {
     const lane = this.pointerLane.get(e.pointerId);
     if (lane === undefined) return;
     this.pointerLane.delete(e.pointerId);
+    this.pointerBaseY.delete(e.pointerId);
     // 같은 레인을 다른 손가락이 아직 누르고 있으면 떼지 않음
     if ([...this.pointerLane.values()].includes(lane)) return;
-    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp));
+    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp), 'touch');
     else this.pressed[lane] = false;
   };
 

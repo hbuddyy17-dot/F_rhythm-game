@@ -6,7 +6,7 @@
 // 직접 손으로 짠 채보(JSON 등)를 쓰고 싶으면 같은 Chart 형식만 맞추면 된다.
 
 import type { LeadNote, Timeline } from '../songs/timeline';
-import { contourLane, LaneAllocator, oppositeLane } from './lanes';
+import { addFlicks, CENTER_LANE, contourLane, LaneAllocator, oppositeLane } from './lanes';
 import { levelOf, type Chart, type ChartNote, type Difficulty } from './types';
 
 interface Candidate {
@@ -81,7 +81,7 @@ export function generateChart(tl: Timeline, difficulty: Difficulty): Chart {
 
   const notes: ChartNote[] = [];
   const lanes = new LaneAllocator();
-  let prevLane = 1;
+  let prevLane = CENTER_LANE;
   let prevMidi: number | null = null;
   let kickToggle = 0;
   let lastPlaced = -Infinity;
@@ -96,9 +96,9 @@ export function generateChart(tl: Timeline, difficulty: Difficulty): Chart {
     let desired: number;
     if (c.kind === 'lead' && c.lead) {
       const diff = prevMidi === null ? 0 : c.lead.midi - prevMidi;
-      desired = prevMidi === null ? 1 : contourLane(prevLane, diff, Math.abs(diff) >= 5);
+      desired = prevMidi === null ? CENTER_LANE : contourLane(prevLane, diff, Math.abs(diff) >= 5);
     } else if (c.kind === 'kick') {
-      desired = leadBars.has(barOf(tl, c.time)) ? oppositeLane(prevLane) : 1 + (kickToggle++ % 2);
+      desired = leadBars.has(barOf(tl, c.time)) ? oppositeLane(prevLane) : CENTER_LANE + (kickToggle++ % 2);
     } else {
       desired = oppositeLane(prevLane);
     }
@@ -120,6 +120,7 @@ export function generateChart(tl: Timeline, difficulty: Difficulty): Chart {
     }
   }
 
+  addFlicks(notes, tl.spb, difficulty === 'easy');
   return { difficulty, level: levelOf(notes, difficulty), notes };
 }
 

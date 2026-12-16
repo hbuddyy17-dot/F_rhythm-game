@@ -4,7 +4,7 @@ import { analyzeBuffer, decodeFile, type DecodedSong } from '../analysis/analyze
 import { autoCharts } from '../analysis/auto-chart';
 import type { Features } from '../analysis/features';
 import { getAudio, scheduleClick, unlockAudio } from '../audio/engine';
-import { DIFFICULTIES } from '../chart/types';
+import { DIFFICULTIES, LANE_COUNT } from '../chart/types';
 import { saveCustomSong } from '../db';
 import { cacheDecoded, pickColors, refreshLibrary } from '../library';
 import { h } from './dom';
@@ -187,6 +187,7 @@ export function buildImportScreen(onDone: () => void): { el: HTMLElement; cleanu
           accent,
           accent2,
           charts: autoCharts(features, bpm, firstBeat),
+          lanes: LANE_COUNT,
           createdAt: Date.now(),
         },
         decoded.bytes,

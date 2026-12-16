@@ -270,7 +270,7 @@ export class TapRecorder {
       h(
         'p',
         { class: 'rec-help' },
-        this.field.touchUI ? '노래에 맞춰 레인을 터치하세요.' : '노래에 맞춰 D F J K (또는 방향키)를 누르세요.',
+        this.field.touchUI ? '노래에 맞춰 레인을 터치하세요.' : '노래에 맞춰 S D F J K L 을 누르세요.',
         h('br'),
         '0.3초 이상 누르고 있으면 롱노트가 돼요.',
       ),
@@ -318,13 +318,13 @@ export class TapRecorder {
     const t = this.state === 'recording' ? this.songTime : this.startPos - LEAD_IN;
     f.drawStage({ t, now, pressed: this.pressed, releasedAt: this.releasedAt, grid: true });
 
-    const visible = (time: number, end: number) => f.yAt(time, t) > -f.noteH && f.yAt(end, t) < f.H + f.noteH;
+    const visible = (time: number, end: number) => !f.beyondTop(time, t) && !f.gone(end, t);
 
     // 기존 노트: 흐리게 (가이드)
     if (this.keepExisting) {
       for (const n of this.opts.existing) {
         if (!visible(n.time, n.time + n.dur)) continue;
-        f.drawNote(n.lane, f.yAt(n.time, t), n.dur > 0 ? f.yAt(n.time + n.dur, t) : null, { alpha: 0.3 });
+        f.drawNote(n.lane, n.time, n.dur > 0 ? n.time + n.dur : null, t, { alpha: 0.3, flick: n.flick });
       }
     }
     // 이번에 녹음한 노트: 판정선에서 생겨나 아래로 흘러간다
@@ -332,13 +332,13 @@ export class TapRecorder {
       const end = r.end ?? t;
       if (!visible(r.time, end)) continue;
       const isHold = end - r.time >= HOLD_MIN || r.end === null;
-      f.drawNote(r.lane, f.yAt(r.time, t), isHold ? f.yAt(end, t) : null, { active: r.end === null });
+      f.drawNote(r.lane, r.time, isHold ? end : null, t);
     }
 
     f.drawProgress(t);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    const cx = f.fieldX + f.fieldW / 2;
+    const cx = f.cx;
     if (this.state === 'recording') {
       g.save();
       g.font = font(800, 24);

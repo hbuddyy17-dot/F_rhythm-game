@@ -3,7 +3,7 @@
 import { renderSong } from './audio/synth';
 import { getAudio } from './audio/engine';
 import { generateChart } from './chart/generate';
-import { CHART_KINDS, DIFFICULTIES, levelOf, type Chart, type ChartKind, type ChartNote, type Difficulty } from './chart/types';
+import { CHART_KINDS, DIFFICULTIES, LANE_4_TO_6, LANE_COUNT, levelOf, type Chart, type ChartKind, type ChartNote, type Difficulty } from './chart/types';
 import { deleteCustomSong, deleteMyChart, listCustomSongs, listMyCharts, loadCustomAudio, saveMyChart, type CustomSongMeta } from './db';
 import type { GameSong } from './game/field';
 import { SONGS } from './songs';
@@ -54,7 +54,7 @@ function customEntry(meta: CustomSongMeta): SongEntry {
     firstBeat: meta.firstBeat,
     length: meta.duration,
     custom: true,
-    charts: { ...meta.charts },
+    charts: Object.fromEntries(Object.entries(meta.charts).map(([k, c]) => [k, { ...c, notes: upgradeLanes(c.notes, meta.lanes) }])),
     loadBuffer: () =>
       (buffer ??= (async () => {
         const cached = decodedCache.get(meta.id);
@@ -74,7 +74,7 @@ export async function refreshLibrary(): Promise<void> {
     for (const e of [...builtins, ...customs]) delete e.charts.my;
     for (const m of mine) {
       const e = findSong(m.songId);
-      if (e && m.notes.length > 0) e.charts.my = myChart(m.notes);
+      if (e && m.notes.length > 0) e.charts.my = myChart(upgradeLanes(m.notes, m.lanes));
     }
   } catch (err) {
     console.warn('저장된 노래를 불러오지 못했어요', err);
@@ -93,12 +93,18 @@ export function findSong(id: string): SongEntry | undefined {
   return builtins.find((s) => s.id === id) ?? customs.find((s) => s.id === id);
 }
 
+/** 예전 4레인으로 저장된 채보를 지금 레인 수로 옮긴다 */
+function upgradeLanes(notes: ChartNote[], lanes = 4): ChartNote[] {
+  if (lanes === LANE_COUNT || lanes !== 4) return notes;
+  return notes.map((n) => ({ ...n, lane: LANE_4_TO_6[n.lane] ?? n.lane }));
+}
+
 function myChart(notes: ChartNote[]): Chart {
   return { difficulty: 'my', level: levelOf(notes, 'my'), notes };
 }
 
 export async function setMyChart(song: SongEntry, notes: ChartNote[]): Promise<void> {
-  await saveMyChart({ songId: song.id, notes, updatedAt: Date.now() });
+  await saveMyChart({ songId: song.id, notes, updatedAt: Date.now(), lanes: LANE_COUNT });
   song.charts.my = myChart(notes);
   clearBest(song.id, ['my']);
   clearBest(`talk:${song.id}`, ['my']);

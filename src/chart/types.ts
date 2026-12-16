@@ -5,7 +5,9 @@ export const DIFFICULTIES: Difficulty[] = ['easy', 'normal', 'hard'];
 export type ChartKind = Difficulty | 'my';
 export const CHART_KINDS: ChartKind[] = ['easy', 'normal', 'hard', 'my'];
 
-export const LANE_COUNT = 4;
+export const LANE_COUNT = 6;
+/** 레인 수가 4였던 예전 MY 채보를 6레인으로 옮길 때의 대응 (바깥 레인은 바깥으로) */
+export const LANE_4_TO_6 = [0, 2, 3, 5];
 
 export interface ChartNote {
   /** 곡 시작 기준 초 */
@@ -14,6 +16,11 @@ export interface ChartNote {
   lane: number;
   /** 0 이면 탭 노트, 0보다 크면 롱노트(초) */
   dur: number;
+  /**
+   * 플릭: 터치에서는 위로 튕겨야 판정된다.
+   * 탭 노트면 플릭 노트, 롱노트면 끝을 위로 튕겨서 마무리하는 롱노트.
+   */
+  flick?: boolean;
 }
 
 export interface Chart {
