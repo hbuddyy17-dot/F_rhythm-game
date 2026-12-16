@@ -64,7 +64,7 @@ export function playHitSound(volume = 0.35): void {
 }
 
 /** 싱크 조절용 메트로놈 클릭을 정확한 시각에 예약 */
-export function scheduleClick(when: number, accent: boolean): void {
+export function scheduleClick(when: number, accent: boolean): OscillatorNode {
   const c = getAudio();
   const o = c.createOscillator();
   const g = c.createGain();
@@ -76,4 +76,5 @@ export function scheduleClick(when: number, accent: boolean): void {
   o.connect(g).connect(c.destination);
   o.start(when);
   o.stop(when + 0.1);
+  return o;
 }

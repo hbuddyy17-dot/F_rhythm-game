@@ -2,16 +2,13 @@
 // 시간은 모두 "곡 시간(초)" 기준이며, 오디오 시계에서 직접 계산하므로 프레임이 끊겨도 싱크가 밀리지 않는다.
 
 import { AudioClock, getAudio, playHitSound } from '../audio/engine';
-import { judgeCount } from '../chart/generate';
-import { LANE_COUNT, type Chart } from '../chart/types';
-import type { Timeline } from '../songs/timeline';
+import { judgeCount, LANE_COUNT, type Chart } from '../chart/types';
 import type { Settings } from '../storage';
+import { easeOut, laneForKey, Playfield, withAlpha, type GameSong } from './field';
 import { judgeOffset, ScoreKeeper, WINDOWS, type Judgment, type ResultData } from './judge';
 
 const LEAD_IN = 2.2; // 곡 시작 전 여유 시간(초)
 const HOLD_RELEASE_GRACE = 0.15; // 롱노트를 끝나기 이만큼 전에 떼도 인정
-export const DEFAULT_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
-const ALT_KEYS = ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'];
 
 interface NoteState {
   lane: number;
@@ -31,7 +28,7 @@ interface HitEffect {
 }
 
 export interface LaneGameOptions {
-  timeline: Timeline;
+  song: GameSong;
   chart: Chart;
   buffer: AudioBuffer;
   settings: Settings;
@@ -42,8 +39,7 @@ export interface LaneGameOptions {
 
 export class LaneGame {
   private readonly root: HTMLDivElement;
-  private readonly canvas: HTMLCanvasElement;
-  private readonly g: CanvasRenderingContext2D;
+  private readonly field: Playfield;
   private readonly pauseBtn: HTMLButtonElement;
   private overlay: HTMLDivElement | null = null;
 
@@ -74,20 +70,12 @@ export class LaneGame {
   private raf = 0;
   private finishTimer = 0;
 
-  private W = 0;
-  private H = 0;
-  private fieldX = 0;
-  private fieldW = 0;
-  private laneW = 0;
-  private judgeY = 0;
-  private readonly touchUI = matchMedia('(pointer: coarse)').matches;
-  private readonly laneColors: string[];
 
   constructor(
-    private readonly container: HTMLElement,
+    container: HTMLElement,
     private readonly opts: LaneGameOptions,
   ) {
-    const { chart, timeline } = opts;
+    const { chart, song } = opts;
     this.notes = chart.notes.map((n) => ({
       lane: n.lane,
       time: n.time,
@@ -100,25 +88,21 @@ export class LaneGame {
     }));
     this.score = new ScoreKeeper(judgeCount(chart));
     const lastEnd = this.notes.reduce((m, n) => Math.max(m, n.end), 0);
-    this.endTime = Math.max(lastEnd + 1.2, timeline.length);
-    const { accent, accent2 } = timeline.song;
-    this.laneColors = [accent2, accent, accent, accent2];
+    // 곡 끝의 긴 무음까지 기다리지 않도록 마지막 노트 후 최대 8초까지만
+    this.endTime = Math.max(lastEnd + 1.2, Math.min(song.length, lastEnd + 8));
 
     this.root = document.createElement('div');
     this.root.className = 'game-root';
-    this.canvas = document.createElement('canvas');
-    this.g = this.canvas.getContext('2d')!;
     this.pauseBtn = document.createElement('button');
     this.pauseBtn.className = 'pause-btn';
     this.pauseBtn.setAttribute('aria-label', '일시정지');
     this.pauseBtn.textContent = 'Ⅱ';
     this.pauseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.pauseBtn.addEventListener('click', () => this.pause());
-    this.root.append(this.canvas, this.pauseBtn);
     container.replaceChildren(this.root);
+    this.field = new Playfield(this.root, song, opts.settings.speed);
+    this.root.append(this.field.canvas, this.pauseBtn);
 
-    this.resize();
-    window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -151,7 +135,7 @@ export class LaneGame {
     }
     this.source?.disconnect();
     if (this.ctx.state === 'suspended') void this.ctx.resume();
-    window.removeEventListener('resize', this.resize);
+    this.field.destroy();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
@@ -282,7 +266,7 @@ export class LaneGame {
   private result(): ResultData {
     const s = this.score;
     return {
-      songId: this.opts.timeline.song.id,
+      songId: this.opts.song.id,
       difficulty: this.opts.chart.difficulty,
       score: s.score(),
       accuracy: s.accuracy(),
@@ -300,11 +284,6 @@ export class LaneGame {
 
   // ───────────────────────── 입력 ─────────────────────────
 
-  private laneForKey(code: string): number {
-    const i = DEFAULT_KEYS.indexOf(code);
-    return i >= 0 ? i : ALT_KEYS.indexOf(code);
-  }
-
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.code === 'Escape' || e.code === 'KeyP') {
       e.preventDefault();
@@ -312,7 +291,7 @@ export class LaneGame {
       else if (this.state === 'paused') this.resume();
       return;
     }
-    const lane = this.laneForKey(e.code);
+    const lane = laneForKey(e.code);
     if (lane < 0) return;
     e.preventDefault();
     if (e.repeat || this.state !== 'playing' || this.opts.settings.autoplay) return;
@@ -328,16 +307,10 @@ export class LaneGame {
     else this.pressed[lane] = false;
   };
 
-  private laneAtX(clientX: number): number {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = clientX - rect.left - this.fieldX;
-    return Math.max(0, Math.min(LANE_COUNT - 1, Math.floor(x / this.laneW)));
-  }
-
   private onPointerDown = (e: PointerEvent): void => {
     if (this.state !== 'playing' || this.opts.settings.autoplay) return;
     e.preventDefault();
-    const lane = this.laneAtX(e.clientX);
+    const lane = this.field.laneAtX(e.clientX);
     this.pointerLane.set(e.pointerId, lane);
     this.press(lane, this.songTimeAt(e.timeStamp));
   };
@@ -409,124 +382,39 @@ export class LaneGame {
 
   // ───────────────────────── 렌더링 ─────────────────────────
 
-  private resize = (): void => {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.W = this.container.clientWidth || window.innerWidth;
-    this.H = this.container.clientHeight || window.innerHeight;
-    this.canvas.width = Math.round(this.W * dpr);
-    this.canvas.height = Math.round(this.H * dpr);
-    this.canvas.style.width = `${this.W}px`;
-    this.canvas.style.height = `${this.H}px`;
-    this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.fieldW = Math.min(this.W, 480, this.H * 0.62);
-    this.fieldX = (this.W - this.fieldW) / 2;
-    this.laneW = this.fieldW / LANE_COUNT;
-    this.judgeY = this.H * (this.touchUI ? 0.82 : 0.85);
-  };
-
   private draw(now: number): void {
-    const g = this.g;
-    const { W, H, fieldX, fieldW, laneW, judgeY } = this;
+    const f = this.field;
+    const g = f.g;
+    const { H, laneW, judgeY, noteH } = f;
     const t = this.songTime;
-    const { spb, song } = this.opts.timeline;
-    const pxPerSec = (judgeY * this.opts.settings.speed) / 4;
 
-    // 박자에 맞춰 숨쉬는 배경
-    const beat = t / spb;
-    const frac = beat - Math.floor(beat);
-    const downbeat = Math.floor(beat) % 4 === 0;
-    const pulse = t >= 0 && t < this.opts.timeline.length ? Math.exp(-frac * 5) * (downbeat ? 1 : 0.55) : 0;
+    f.drawStage({ t, now, pressed: this.pressed, releasedAt: this.releasedAt, missFlash: this.missFlash });
 
-    g.fillStyle = '#07070f';
-    g.fillRect(0, 0, W, H);
-    const glow = g.createRadialGradient(W / 2, judgeY, 0, W / 2, judgeY, Math.max(W, H) * 0.9);
-    glow.addColorStop(0, withAlpha(song.accent, 0.16 + 0.18 * pulse));
-    glow.addColorStop(1, 'rgba(7,7,15,0)');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, W, H);
-
-    // 플레이필드
-    g.fillStyle = 'rgba(3,3,10,0.78)';
-    g.fillRect(fieldX, 0, fieldW, H);
-    for (let l = 0; l <= LANE_COUNT; l++) {
-      const x = fieldX + l * laneW;
-      g.fillStyle = l === 0 || l === LANE_COUNT ? withAlpha(song.accent, 0.35 + 0.4 * pulse) : 'rgba(255,255,255,0.07)';
-      g.fillRect(x - 1, 0, 2, H);
-    }
-
-    // 누르고 있는 레인의 빛줄기
-    for (let l = 0; l < LANE_COUNT; l++) {
-      const fade = this.pressed[l] ? 1 : Math.max(0, 1 - (now - this.releasedAt[l]) / 160);
-      if (fade > 0) {
-        const grd = g.createLinearGradient(0, judgeY, 0, judgeY - H * 0.45);
-        grd.addColorStop(0, withAlpha(this.laneColors[l], 0.35 * fade));
-        grd.addColorStop(1, withAlpha(this.laneColors[l], 0));
-        g.fillStyle = grd;
-        g.fillRect(fieldX + l * laneW, judgeY - H * 0.45, laneW, H * 0.45);
-      }
-      const miss = Math.max(0, 1 - (now - this.missFlash[l]) / 250);
-      if (miss > 0 && this.missFlash[l] >= 0) {
-        g.fillStyle = `rgba(255,60,80,${0.18 * miss})`;
-        g.fillRect(fieldX + l * laneW, 0, laneW, H);
-      }
-    }
-
-    // 판정선
-    g.save();
-    g.shadowColor = song.accent;
-    g.shadowBlur = 12 + 14 * pulse;
-    g.fillStyle = '#fff';
-    g.fillRect(fieldX, judgeY - 2, fieldW, 4);
-    g.restore();
-    for (let l = 0; l < LANE_COUNT; l++) {
-      g.fillStyle = this.pressed[l] ? withAlpha(this.laneColors[l], 0.55) : 'rgba(255,255,255,0.06)';
-      roundRect(g, fieldX + l * laneW + 4, judgeY + 8, laneW - 8, Math.min(48, H - judgeY - 16), 10);
-      g.fill();
-    }
-
-    // 노트
-    const noteH = Math.max(14, Math.min(26, laneW * 0.22));
-    // 놓친 노트는 화면 밖으로 떨어질 때까지 그려야 하므로 판정 포인터와 별도로 관리
+    // 노트. 놓친 노트는 화면 밖으로 떨어질 때까지 그려야 하므로 판정 포인터와 별도로 관리
     while (this.firstVisible < this.firstActive) {
       const n = this.notes[this.firstVisible];
-      if (n.head === 'miss' && judgeY - (n.end - t) * pxPerSec < H + noteH) break;
+      if (n.head === 'miss' && f.yAt(n.end, t) < H + noteH) break;
       this.firstVisible++;
     }
     for (let i = this.firstVisible; i < this.notes.length; i++) {
       const n = this.notes[i];
-      const headY = judgeY - (n.time - t) * pxPerSec;
+      const headY = f.yAt(n.time, t);
       if (headY < -noteH * 2) break;
       if (n.done && n.head !== 'miss') continue;
-      const x = fieldX + n.lane * laneW + 5;
-      const w = laneW - 10;
       const missed = n.head === 'miss';
-      const color = missed ? '#555a66' : this.laneColors[n.lane];
-
-      if (n.hold) {
-        const tailY = judgeY - (n.end - t) * pxPerSec;
-        const bodyBottom = n.holding ? judgeY : headY;
-        if (bodyBottom > tailY) {
-          const body = g.createLinearGradient(0, bodyBottom, 0, tailY);
-          body.addColorStop(0, withAlpha(color, n.holding ? 0.75 : 0.5));
-          body.addColorStop(1, withAlpha(color, 0.2));
-          g.fillStyle = body;
-          g.fillRect(x + w * 0.18, tailY, w * 0.64, bodyBottom - tailY);
-          g.fillStyle = withAlpha(color, 0.9);
-          roundRect(g, x + w * 0.12, tailY - 4, w * 0.76, 8, 4);
-          g.fill();
-        }
-        this.drawNote(x, (n.holding ? judgeY : headY) - noteH / 2, w, noteH, color, missed ? 0.5 : 1);
-      } else {
-        this.drawNote(x, headY - noteH / 2, w, noteH, color, missed ? 0.5 : 1);
-      }
+      f.drawNote(n.lane, n.holding ? judgeY : headY, n.hold ? f.yAt(n.end, t) : null, {
+        color: missed ? '#555a66' : undefined,
+        alpha: missed ? 0.5 : 1,
+        active: n.holding,
+      });
     }
 
     // 타격 이펙트
     this.effects = this.effects.filter((e) => now - e.born < 380);
     for (const e of this.effects) {
       const p = (now - e.born) / 380;
-      const cx = fieldX + (e.lane + 0.5) * laneW;
-      const col = e.j === 'perfect' ? '#ffffff' : e.j === 'great' ? this.laneColors[e.lane] : '#9aa3b5';
+      const cx = f.fieldX + (e.lane + 0.5) * laneW;
+      const col = e.j === 'perfect' ? '#ffffff' : e.j === 'great' ? f.laneColors[e.lane] : '#9aa3b5';
       g.strokeStyle = withAlpha(col, 1 - p);
       g.lineWidth = 3 * (1 - p) + 1;
       g.beginPath();
@@ -539,40 +427,20 @@ export class LaneGame {
         g.fillRect(cx + Math.cos(a) * r - 2, judgeY + Math.sin(a) * r * 0.6 - 2, 4, 4);
       }
       g.fillStyle = withAlpha(col, 0.25 * (1 - p));
-      g.fillRect(fieldX + e.lane * laneW, judgeY - 60 * (1 - p), laneW, 60 * (1 - p));
+      g.fillRect(f.fieldX + e.lane * laneW, judgeY - 60 * (1 - p), laneW, 60 * (1 - p));
     }
 
     this.drawHud(now, t);
   }
 
-  private drawNote(x: number, y: number, w: number, h: number, color: string, alpha: number): void {
-    const g = this.g;
-    g.save();
-    g.globalAlpha = alpha;
-    g.shadowColor = color;
-    g.shadowBlur = 10;
-    const grd = g.createLinearGradient(0, y, 0, y + h);
-    grd.addColorStop(0, '#ffffff');
-    grd.addColorStop(0.35, color);
-    grd.addColorStop(1, withAlpha(color, 0.75));
-    g.fillStyle = grd;
-    roundRect(g, x, y, w, h, Math.min(8, h / 2));
-    g.fill();
-    g.restore();
-  }
-
   private drawHud(now: number, t: number): void {
-    const g = this.g;
-    const { W, H, fieldX, fieldW, laneW, judgeY } = this;
-    const { song, length } = this.opts.timeline;
+    const f = this.field;
+    const g = f.g;
+    const { W, H, fieldX, fieldW } = f;
+    const song = this.opts.song;
     const cx = fieldX + fieldW / 2;
 
-    // 진행 바
-    const progress = Math.max(0, Math.min(1, t / length));
-    g.fillStyle = 'rgba(255,255,255,0.1)';
-    g.fillRect(0, 0, W, 4);
-    g.fillStyle = song.accent;
-    g.fillRect(0, 0, W * progress, 4);
+    f.drawProgress(t);
 
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -632,12 +500,7 @@ export class LaneGame {
       g.font = '800 34px system-ui, sans-serif';
       g.fillStyle = '#fff';
       g.fillText(t < -0.6 ? 'READY' : 'GO!', cx, H * 0.36);
-      g.font = '700 18px system-ui, sans-serif';
-      for (let l = 0; l < LANE_COUNT; l++) {
-        const label = this.touchUI ? 'TAP' : DEFAULT_KEYS[l].replace('Key', '');
-        g.fillStyle = withAlpha(this.laneColors[l], 0.95);
-        g.fillText(label, fieldX + (l + 0.5) * laneW, judgeY + 32);
-      }
+      f.drawKeyLabels(a);
       g.globalAlpha = 1;
     }
 
@@ -666,23 +529,3 @@ const JUDGE_COLORS: Record<Judgment, string> = {
   good: '#8fb6ff',
   miss: '#ff5a6e',
 };
-
-function easeOut(p: number): number {
-  return 1 - Math.pow(1 - p, 3);
-}
-
-function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  g.beginPath();
-  g.moveTo(x + r, y);
-  g.arcTo(x + w, y, x + w, y + h, r);
-  g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r);
-  g.arcTo(x, y, x + w, y, r);
-  g.closePath();
-}
-
-/** '#rrggbb' → 'rgba(r,g,b,a)' */
-export function withAlpha(hex: string, a: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
-}

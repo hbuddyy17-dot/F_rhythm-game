@@ -1,60 +1,42 @@
-// 화면 전환(타이틀 → 곡 선택 → 게임 → 결과, 설정/싱크 조절)을 담당한다.
+// 화면 전환: 타이틀 → 곡 선택 → 게임 → 결과, 그리고 설정 / 싱크 측정 / 내 노래 불러오기 / 탭 녹음.
 
 import { AudioClock, getAudio, scheduleClick, unlockAudio } from './audio/engine';
-import { renderSong } from './audio/synth';
-import { generateChart, judgeCount } from './chart/generate';
-import { DIFFICULTIES, type Chart, type Difficulty } from './chart/types';
+import { CHART_KINDS, judgeCount, type ChartKind } from './chart/types';
 import { JUDGMENTS, type ResultData } from './game/judge';
 import { LaneGame } from './game/lane-game';
-import { SONGS } from './songs';
-import { buildTimeline, type Timeline } from './songs/timeline';
-import type { SongDef } from './songs/types';
+import { TapRecorder } from './game/recorder';
+import { builtinSongs, customSongs, refreshLibrary, removeCustomSong, removeMyChart, setMyChart, type SongEntry } from './library';
 import { getBest, loadSettings, saveBest, saveSettings, type Settings } from './storage';
 import { h } from './ui/dom';
+import { buildImportScreen } from './ui/import-screen';
 
-interface LoadedSong {
-  def: SongDef;
-  timeline: Timeline;
-  charts: Record<Difficulty, Chart>;
-  buffer: Promise<AudioBuffer> | null;
-}
-
-const library: LoadedSong[] = SONGS.map((def) => {
-  const timeline = buildTimeline(def);
-  const charts = Object.fromEntries(DIFFICULTIES.map((d) => [d, generateChart(timeline, d)])) as Record<Difficulty, Chart>;
-  return { def, timeline, charts, buffer: null };
-});
-
-function getBuffer(s: LoadedSong): Promise<AudioBuffer> {
-  return (s.buffer ??= renderSong(s.timeline));
-}
-
-const DIFF_LABEL: Record<Difficulty, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' };
+const KIND_LABEL: Record<ChartKind, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', my: 'MY' };
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 let app: HTMLElement;
 let settings: Settings = loadSettings();
-let game: LaneGame | null = null;
+let active: { destroy(): void } | null = null;
 let keyHandler: ((e: KeyboardEvent) => void) | null = null;
 let cleanup: (() => void) | null = null;
 
 export function startApp(root: HTMLElement): void {
   app = root;
   window.addEventListener('keydown', (e) => keyHandler?.(e));
+  void refreshLibrary();
   showTitle();
 }
 
 function setScreen(el: HTMLElement, onKey: ((e: KeyboardEvent) => void) | null = null): void {
-  game?.destroy();
-  game = null;
+  active?.destroy();
+  active = null;
   cleanup?.();
   cleanup = null;
   app.replaceChildren(el);
   keyHandler = onKey;
 }
 
-function accentStyle(def: SongDef): string {
-  return `--accent:${def.accent};--accent2:${def.accent2}`;
+function accentStyle(s: { accent: string; accent2: string }): string {
+  return `--accent:${s.accent};--accent2:${s.accent2}`;
 }
 
 function formatTime(sec: number): string {
@@ -70,6 +52,7 @@ function showTitle(): void {
     if (started) return;
     started = true;
     await unlockAudio();
+    await refreshLibrary();
     showSelect();
   };
   const el = h(
@@ -86,39 +69,71 @@ function showTitle(): void {
 
 // ───────────────────────── 곡 선택 ─────────────────────────
 
-function showSelect(): void {
-  const list = h('div', { class: 'song-list' });
-  for (const s of library) {
-    const diffs = h('div', { class: 'diffs' });
-    for (const d of DIFFICULTIES) {
-      const chart = s.charts[d];
-      const best = getBest(s.def.id, d);
-      diffs.append(
-        h(
-          'button',
-          { class: `diff diff-${d}`, onClick: () => void startGame(s, d) },
-          h('span', { class: 'diff-name' }, DIFF_LABEL[d]),
-          h('span', { class: 'diff-level' }, `Lv.${chart.level}`),
-          h('span', { class: 'diff-best' }, best ? `${best.rank} · ${best.score.toLocaleString()}${best.allPerfect ? ' · AP' : best.fullCombo ? ' · FC' : ''}` : `${judgeCount(chart)} notes`),
-        ),
-      );
-    }
-    list.append(
+function songCard(s: SongEntry): HTMLElement {
+  const diffs = h('div', { class: 'diffs' });
+  for (const kind of CHART_KINDS) {
+    const chart = s.charts[kind];
+    if (!chart) continue;
+    const best = getBest(s.id, kind);
+    diffs.append(
       h(
-        'article',
-        { class: 'song-card', style: accentStyle(s.def) },
-        h('div', { class: 'song-art', 'aria-hidden': 'true' }, s.def.title[0]),
+        'button',
+        { class: `diff diff-${kind}`, onClick: () => void startGame(s, kind) },
+        h('span', { class: 'diff-name' }, KIND_LABEL[kind]),
+        h('span', { class: 'diff-level' }, `Lv.${chart.level}`),
         h(
-          'div',
-          { class: 'song-info' },
-          h('h3', {}, s.def.title),
-          h('p', {}, `${s.def.artist} · ${s.def.bpm} BPM · ${formatTime(s.timeline.length)}`),
+          'span',
+          { class: 'diff-best' },
+          best ? `${best.rank} · ${best.score.toLocaleString()}${best.allPerfect ? ' · AP' : best.fullCombo ? ' · FC' : ''}` : `${judgeCount(chart)} notes`,
         ),
-        diffs,
       ),
     );
   }
 
+  const actions = h(
+    'div',
+    { class: 'card-actions' },
+    h('button', { class: 'btn small', onClick: () => void startRecorder(s) }, s.charts.my ? '✏ MY 채보 이어서 녹음' : '✏ 탭 녹음으로 MY 채보 만들기'),
+    s.charts.my &&
+      h(
+        'button',
+        {
+          class: 'btn small ghost',
+          onClick: async () => {
+            if (!confirm(`"${s.title}" 의 MY 채보를 지울까요?`)) return;
+            await removeMyChart(s);
+            showSelect();
+          },
+        },
+        'MY 채보 삭제',
+      ),
+    s.custom &&
+      h(
+        'button',
+        {
+          class: 'btn small ghost danger',
+          onClick: async () => {
+            if (!confirm(`"${s.title}" 을(를) 목록에서 지울까요? (MY 채보와 기록도 함께 지워져요)`)) return;
+            await removeCustomSong(s);
+            showSelect();
+          },
+        },
+        '노래 삭제',
+      ),
+  );
+
+  return h(
+    'article',
+    { class: 'song-card', style: accentStyle(s) },
+    h('div', { class: 'song-art', 'aria-hidden': 'true' }, s.custom ? '♪' : s.title[0]),
+    h('div', { class: 'song-info' }, h('h3', {}, s.title), h('p', {}, `${s.artist} · ${s.bpm} BPM · ${formatTime(s.length)}`)),
+    diffs,
+    actions,
+  );
+}
+
+function showSelect(): void {
+  const mine = customSongs();
   const el = h(
     'div',
     { class: 'screen select-screen' },
@@ -126,9 +141,29 @@ function showSelect(): void {
       'header',
       { class: 'topbar' },
       h('h2', {}, '곡 선택'),
-      h('button', { class: 'btn small', onClick: showSettings }, '⚙ 설정'),
+      h(
+        'div',
+        { class: 'topbar-actions' },
+        h('button', { class: 'btn small primary', onClick: showImport }, '+ 내 노래'),
+        h('button', { class: 'btn small', onClick: showSettings }, '⚙ 설정'),
+      ),
     ),
-    list,
+    h(
+      'div',
+      { class: 'song-list' },
+      h('h4', { class: 'section-title' }, '내 노래'),
+      mine.length === 0
+        ? h(
+            'button',
+            { class: 'empty-card', onClick: showImport },
+            h('strong', {}, '+ 내 노래 불러오기'),
+            h('span', {}, '가지고 있는 음악 파일을 넣으면 박자를 분석해서 채보를 자동으로 만들어 드려요'),
+          )
+        : null,
+      ...mine.map(songCard),
+      h('h4', { class: 'section-title' }, '기본 곡'),
+      ...builtinSongs().map(songCard),
+    ),
     h(
       'p',
       { class: 'hint' },
@@ -139,37 +174,82 @@ function showSelect(): void {
     if (e.code === 'Escape') showTitle();
   });
 
-  // 첫 곡 음원을 미리 만들어 두면 대기 시간이 줄어든다.
-  setTimeout(() => void getBuffer(library[0]), 50);
+  // 첫 내장 곡 음원을 미리 만들어 두면 대기 시간이 줄어든다.
+  setTimeout(() => void builtinSongs()[0].loadBuffer(), 50);
 }
 
-async function startGame(s: LoadedSong, d: Difficulty): Promise<void> {
-  setScreen(h('div', { class: 'screen loading-screen', style: accentStyle(s.def) }, h('div', { class: 'spinner' }), h('p', {}, `${s.def.title} 준비 중…`)));
-  const [buffer] = await Promise.all([getBuffer(s), unlockAudio()]);
+function showImport(): void {
+  const { el, cleanup: done } = buildImportScreen(showSelect);
+  setScreen(el);
+  cleanup = done;
+}
+
+async function loadingScreen(s: SongEntry, text: string): Promise<AudioBuffer | null> {
+  setScreen(h('div', { class: 'screen loading-screen', style: accentStyle(s) }, h('div', { class: 'spinner' }), h('p', {}, text)));
+  try {
+    const [buffer] = await Promise.all([s.loadBuffer(), unlockAudio()]);
+    return buffer;
+  } catch (err) {
+    console.error(err);
+    alert('음원을 불러오지 못했어요.');
+    showSelect();
+    return null;
+  }
+}
+
+async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
+  const chart = s.charts[kind];
+  if (!chart) return;
+  const buffer = await loadingScreen(s, `${s.title} 준비 중…`);
+  if (!buffer) return;
   setScreen(h('div', { class: 'screen game-screen' }));
-  const container = app.firstElementChild as HTMLElement;
-  game = new LaneGame(container, {
-    timeline: s.timeline,
-    chart: s.charts[d],
+  const game = new LaneGame(app.firstElementChild as HTMLElement, {
+    song: s,
+    chart,
     buffer,
     settings: { ...settings },
     onFinish: (r) => showResult(s, r),
     onQuit: showSelect,
-    onRetry: () => void startGame(s, d),
+    onRetry: () => void startGame(s, kind),
   });
+  active = game;
   await game.start();
+}
+
+async function startRecorder(s: SongEntry): Promise<void> {
+  const buffer = await loadingScreen(s, `${s.title} 녹음 준비 중…`);
+  if (!buffer) return;
+  setScreen(h('div', { class: 'screen game-screen' }));
+  active = new TapRecorder(app.firstElementChild as HTMLElement, {
+    song: s,
+    buffer,
+    existing: s.charts.my?.notes ?? [],
+    settings: { ...settings },
+    onSave: async (notes, play) => {
+      try {
+        await setMyChart(s, notes);
+      } catch (err) {
+        console.error(err);
+        alert('채보를 저장하지 못했어요.');
+        return;
+      }
+      if (play) void startGame(s, 'my');
+      else showSelect();
+    },
+    onExit: showSelect,
+  });
 }
 
 // ───────────────────────── 결과 ─────────────────────────
 
-function showResult(s: LoadedSong, r: ResultData): void {
+function showResult(s: SongEntry, r: ResultData): void {
   const isNew = saveBest(r);
   const retry = () => void startGame(s, r.difficulty);
   const badge = r.allPerfect ? 'ALL PERFECT' : r.fullCombo ? 'FULL COMBO' : null;
   const el = h(
     'div',
-    { class: 'screen result-screen', style: accentStyle(s.def) },
-    h('p', { class: 'result-song' }, `${s.def.title} · ${DIFF_LABEL[r.difficulty]}`),
+    { class: 'screen result-screen', style: accentStyle(s) },
+    h('p', { class: 'result-song' }, `${s.title} · ${KIND_LABEL[r.difficulty]}`),
     h('div', { class: `rank rank-${r.rank}` }, r.rank),
     badge && h('div', { class: 'badge' }, badge),
     h('div', { class: 'result-score' }, r.score.toLocaleString()),

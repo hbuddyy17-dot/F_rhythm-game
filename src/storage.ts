@@ -1,4 +1,4 @@
-import type { Difficulty } from './chart/types';
+import type { ChartKind } from './chart/types';
 import type { Rank, ResultData } from './game/judge';
 
 export interface Settings {
@@ -33,9 +33,9 @@ export interface BestRecord {
   allPerfect: boolean;
 }
 
-const bestKey = (songId: string, diff: Difficulty) => `frhythm.best.${songId}.${diff}`;
+const bestKey = (songId: string, diff: ChartKind) => `frhythm.best.${songId}.${diff}`;
 
-export function getBest(songId: string, diff: Difficulty): BestRecord | null {
+export function getBest(songId: string, diff: ChartKind): BestRecord | null {
   try {
     const raw = localStorage.getItem(bestKey(songId, diff));
     return raw ? (JSON.parse(raw) as BestRecord) : null;
@@ -63,4 +63,9 @@ export function saveBest(r: ResultData): boolean {
   };
   localStorage.setItem(bestKey(r.songId, r.difficulty), JSON.stringify(rec));
   return true;
+}
+
+/** 곡을 지우거나 MY 채보를 새로 만들면 해당 기록도 지운다 */
+export function clearBest(songId: string, kinds: ChartKind[]): void {
+  for (const k of kinds) localStorage.removeItem(bestKey(songId, k));
 }

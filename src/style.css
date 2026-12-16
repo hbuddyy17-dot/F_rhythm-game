@@ -165,6 +165,7 @@ h2 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
   font-weight: 900;
   cursor: pointer;
 }
+.pause-btn.wide { width: auto; padding: 0 14px; font-size: 14px; }
 .pause-overlay {
   position: absolute;
   inset: 0;
@@ -264,3 +265,82 @@ h2 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
 @keyframes ring { from { box-shadow: 0 0 0 0 #fff; } to { box-shadow: 0 0 0 30px transparent; } }
 .calib-info { font-weight: 600; margin: 0; }
 .calib-last { color: var(--accent2); font-size: 22px; font-weight: 800; min-height: 1.3em; margin: 0; font-variant-numeric: tabular-nums; }
+
+/* ───── 내 노래 / 탭 녹음 ───── */
+.topbar-actions { display: flex; gap: 8px; }
+.section-title {
+  margin: 10px 2px 0;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.empty-card {
+  appearance: none;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  padding: 22px;
+  border-radius: 18px;
+  border: 2px dashed rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: center;
+}
+.empty-card:hover { border-color: var(--accent2); }
+.empty-card span { color: var(--muted); font-size: 13px; }
+.diffs { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.diff-my .diff-name { color: #6fd3ff; }
+.diff-my:hover { border-color: #6fd3ff; }
+.card-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.danger:hover { color: #ff6b8b; border-color: #ff6b8b; }
+
+.import-body { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 14px; }
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 34px 20px;
+  border-radius: 18px;
+  border: 2px dashed color-mix(in srgb, var(--accent2) 60%, transparent);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.15s, border-color 0.15s;
+}
+.dropzone strong { font-size: 18px; }
+.dropzone span { color: var(--muted); font-size: 13px; }
+.dropzone:hover, .dropzone.over { background: rgba(255, 255, 255, 0.07); border-color: var(--accent2); }
+.import-status { margin: 0; font-weight: 600; min-height: 1.4em; }
+.progress { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 0.15s; }
+.import-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.field { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 10px; font-weight: 600; }
+.field input, .rec-row select {
+  font: inherit;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.field input:focus, .rec-row select:focus { outline: 2px solid var(--accent2); outline-offset: 1px; }
+.bpm-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 600; }
+.bpm-value { font-size: 24px; color: var(--accent2); min-width: 64px; font-variant-numeric: tabular-nums; }
+
+.rec-panel { max-width: min(420px, calc(100vw - 32px)); text-align: left; }
+.rec-panel h2 { text-align: center; margin-bottom: 0; }
+.rec-panel .hint { text-align: center; margin: 0; }
+.rec-help { margin: 4px 0; line-height: 1.6; font-size: 14px; color: var(--text); }
+.rec-row { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+.rec-row.toggle { grid-template-columns: 1fr auto; }
+.rec-row input[type='range'] { width: 100%; accent-color: var(--accent); }
+.rec-row output { min-width: 40px; text-align: right; color: var(--accent2); font-variant-numeric: tabular-nums; }
+.rec-row input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--accent); }

@@ -1,4 +1,4 @@
-import type { Difficulty } from '../chart/types';
+import type { ChartKind } from '../chart/types';
 
 export type Judgment = 'perfect' | 'great' | 'good' | 'miss';
 export const JUDGMENTS: Judgment[] = ['perfect', 'great', 'good', 'miss'];
@@ -28,7 +28,7 @@ export type Rank = 'S' | 'A' | 'B' | 'C' | 'D';
 
 export interface ResultData {
   songId: string;
-  difficulty: Difficulty;
+  difficulty: ChartKind;
   score: number;
   accuracy: number;
   rank: Rank;
