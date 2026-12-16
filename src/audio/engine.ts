@@ -12,12 +12,15 @@ export function getAudio(): AudioContext {
 /** 모바일 브라우저는 사용자 제스처 안에서 오디오를 깨워야 소리가 난다. */
 export async function unlockAudio(): Promise<void> {
   const c = getAudio();
-  if (c.state !== 'running') await c.resume();
+  // 사용자 동작 처리 중에 바로(await 전에) 깨우고 무음을 한 번 재생해야 iOS 에서 소리가 열린다
+  const resumed = c.state === 'running' ? Promise.resolve() : c.resume().catch(() => {});
   const buf = c.createBuffer(1, 1, 22050);
   const src = c.createBufferSource();
   src.buffer = buf;
   src.connect(c.destination);
   src.start();
+  // 브라우저가 resume 을 붙잡아 두더라도 화면이 멈추지 않게 오래 기다리지 않는다
+  await Promise.race([resumed, new Promise((r) => setTimeout(r, 800))]);
 }
 
 /**

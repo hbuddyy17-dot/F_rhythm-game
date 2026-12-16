@@ -56,9 +56,13 @@ function showTitle(): void {
   const go = async () => {
     if (started) return;
     started = true;
-    await unlockAudio();
-    await refreshLibrary();
-    showSelect();
+    try {
+      await unlockAudio();
+      // 저장소가 막힌 환경에서도 타이틀에 갇히지 않게
+      await Promise.race([refreshLibrary(), new Promise((r) => setTimeout(r, 1500))]);
+    } finally {
+      showSelect();
+    }
   };
   const logo = h('div', { class: 'logo-wrap', role: 'img', 'aria-label': 'F RHYTHM' });
   const drawLogo = () => logo.replaceChildren(pixelImage(chunky('F RHYTHM', 36, RAINBOW, 2, 4), 4, 'logo'));
@@ -66,7 +70,8 @@ function showTitle(): void {
   void document.fonts?.load('36px "Black Han Sans"').then(drawLogo, () => {});
   const el = h(
     'div',
-    { class: 'screen title-screen wavy', onPointerdown: () => void go() },
+    // pointerdown 이 아니라 click: iOS 사파리는 손을 뗄 때의 터치만 소리를 켜는 동작으로 인정한다
+    { class: 'screen title-screen wavy', onClick: () => void go() },
     logo,
     !isTouch &&
       h(
@@ -77,7 +82,7 @@ function showTitle(): void {
         h('span', { class: 'key' }, 'J'),
         '오른쪽에서 온 말',
       ),
-    h('button', { class: 'press', onClick: () => void go() }, isTouch ? '화면을 눌러 시작!' : '아무 키나 누르세요!'),
+    h('button', { class: 'press' }, isTouch ? '화면을 눌러 시작!' : '아무 키나 누르세요!'),
   );
   wavy(el);
   setScreen(el, (e) => {
