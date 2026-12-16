@@ -1,5 +1,5 @@
 /** 드럼 패턴 이름. 실제 16스텝 패턴은 timeline.ts 에 정의되어 있음. */
-export type DrumPattern = 'none' | 'light' | 'four' | 'drive' | 'half' | 'pulse';
+export type DrumPattern = 'none' | 'light' | 'four' | 'drive' | 'half' | 'pulse' | 'break' | 'shuffle' | 'march';
 export type BassStyle = 'none' | 'root' | 'eighth' | 'offbeat';
 
 export interface Section {

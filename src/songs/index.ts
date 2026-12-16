@@ -3,6 +3,23 @@
 //
 // 곡 추가 방법: SongDef 하나를 만들어 SONGS 배열에 넣으면 채보 3종이 자동 생성된다.
 
+import {
+  candyNebula,
+  cometExpress,
+  craterFunk,
+  deepSignal,
+  finalFrequency,
+  fireflyNight,
+  galaxyMarket,
+  ironParade,
+  jellyfishLullaby,
+  moonBakery,
+  pixelRain,
+  ringPlanetSwing,
+  sandstormRun,
+  snowGlobe,
+  staticGarden,
+} from './more';
 import type { SongDef } from './types';
 
 const neonDrift: SongDef = {
@@ -193,4 +210,24 @@ const overclock: SongDef = {
   arrangement: ['intro', 'verse', 'drop', 'breakdown', 'verse', 'drop', 'outro'],
 };
 
-export const SONGS: SongDef[] = [paperLanterns, neonDrift, overclock];
+/** 통역 모드 에피소드 순서 그대로 (script.ts 의 화 번호와 맞춘다) */
+export const SONGS: SongDef[] = [
+  paperLanterns,
+  jellyfishLullaby,
+  neonDrift,
+  moonBakery,
+  craterFunk,
+  staticGarden,
+  cometExpress,
+  pixelRain,
+  ringPlanetSwing,
+  overclock,
+  deepSignal,
+  candyNebula,
+  ironParade,
+  fireflyNight,
+  sandstormRun,
+  snowGlobe,
+  galaxyMarket,
+  finalFrequency,
+];

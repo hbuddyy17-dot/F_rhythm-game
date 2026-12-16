@@ -11,6 +11,9 @@ const PATTERNS: Record<DrumPattern, { kick: string; snare: string; hat: string }
   four: { kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.' },
   drive: { kick: 'x...x...x...x...', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx' },
   half: { kick: 'x.........x.....', snare: '........x.......', hat: 'x.x.x.x.x.x.x.x.' },
+  break: { kick: 'x.....x...x.....', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' },
+  shuffle: { kick: 'x.......x.x.....', snare: '....x.......x...', hat: 'x..x..x.x..x..x.' },
+  march: { kick: 'x.......x.......', snare: '....x..x....x.xx', hat: 'x...x...x...x...' },
 };
 
 export interface DrumHit {

@@ -276,7 +276,124 @@ function hexRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** 두 색을 t(0~1) 만큼 섞은 색 */
+export function mix(a: string, b: string, t: number): string {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  const c = x.map((v, i) => Math.round(v + (y[i] - v) * t));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** 다각형 채우기 (안티앨리어싱 없이, 가로줄 단위) */
+export function poly(g: G, pts: Array<[number, number]>, color: string): void {
+  g.fillStyle = color;
+  const ys = pts.map((p) => p[1]);
+  const y0 = Math.floor(Math.min(...ys));
+  const y1 = Math.ceil(Math.max(...ys));
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    const xs: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[(i + 1) % pts.length];
+      if (ay <= yc === by <= yc) continue;
+      xs.push(ax + ((yc - ay) * (bx - ax)) / (by - ay));
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.round(xs[i]);
+      const xb = Math.round(xs[i + 1]);
+      if (xb > xa) g.fillRect(xa, y, xb - xa, 1);
+    }
+  }
+}
+
+/** 별 모양 꼭짓점 (뾰족한 끝 n개) */
+export function starPoints(cx: number, cy: number, r: number, inner: number, n = 5, rot = -Math.PI / 2): Array<[number, number]> {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < n * 2; i++) {
+    const rr = i % 2 === 0 ? r : inner;
+    const a = rot + (i * Math.PI) / n;
+    pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+  }
+  return pts;
+}
+
 // ───────────────────────── 무늬 ─────────────────────────
+
+function tileCanvas(w: number, h: number, bg: string): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  return [c, g];
+}
+
+/** 엇갈린 물방울 점 */
+export function dotsTile(color1: string, color2: string, size = 16): HTMLCanvasElement {
+  const [c, g] = tileCanvas(size, size, color1);
+  const d = Math.max(2, Math.round(size / 5));
+  for (const [x, y] of [
+    [size / 4, size / 4],
+    [(size * 3) / 4, (size * 3) / 4],
+  ]) {
+    ellipse(g, x, y, d, d, color2);
+  }
+  return c;
+}
+
+/** 사선 줄무늬 */
+export function diagonalTile(color1: string, color2: string, size = 16): HTMLCanvasElement {
+  const [c, g] = tileCanvas(size, size, color1);
+  g.fillStyle = color2;
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) if ((x + y) % size < size / 2) g.fillRect(x, y, 1, 1);
+  return c;
+}
+
+/** 지그재그 줄무늬 */
+export function zigzagTile(color1: string, color2: string, w = 24, h = 24): HTMLCanvasElement {
+  const [c, g] = tileCanvas(w, h, color1);
+  g.fillStyle = color2;
+  const amp = h / 6;
+  for (let x = 0; x < w; x++) {
+    const tri = Math.abs(((x / w) * 2) % 2 - 1); // 0→1→0
+    const y0 = Math.round(h / 4 + tri * amp * 2 - amp);
+    g.fillRect(x, y0, 1, Math.round(h / 2));
+  }
+  return c;
+}
+
+/** 모눈 */
+export function gridTile(color1: string, color2: string, size = 16): HTMLCanvasElement {
+  const [c, g] = tileCanvas(size, size, color1);
+  g.fillStyle = color2;
+  g.fillRect(0, 0, size, 1);
+  g.fillRect(0, 0, 1, size);
+  return c;
+}
+
+/** 반짝이는 별이 흩뿌려진 하늘 */
+export function starsTile(color1: string, color2: string, size = 64): HTMLCanvasElement {
+  const [c, g] = tileCanvas(size, size, color1);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const star = mix(color2, '#ffffff', 0.7);
+  for (let i = 0; i < 10; i++) {
+    const x = Math.floor(rnd() * size);
+    const y = Math.floor(rnd() * size);
+    g.fillStyle = i % 3 === 0 ? star : color2;
+    g.fillRect(x, y, 1, 1);
+    if (i % 4 === 0) {
+      g.fillRect(x - 1, y, 3, 1);
+      g.fillRect(x, y - 1, 1, 3);
+    }
+  }
+  return c;
+}
+
 
 /** 가로 물결 줄무늬 한 칸 (반복용). 위쪽 절반이 color2 */
 export function waveTile(color1: string, color2: string, period = 48, wave = 64, amp = 5): HTMLCanvasElement {

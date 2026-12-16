@@ -2,7 +2,9 @@
 //  - 노트 사이가 벌어지는 곳을 기준으로 "말 한마디(프레이즈)"로 나눈다
 //  - 프레이즈마다 화자를 번갈아 (왼쪽 루모 → 오른쪽 한별 → …)
 //  - 규칙은 하나: 왼쪽 화자의 말은 왼손, 오른쪽 화자의 말은 오른손. 엇갈려 던지는 일은 없다
-//  - 롱노트는 쓰지 않는다 (모두 한 번 누르기). 한 손으로 치기엔 너무 촘촘한 노트는 뺀다
+//  - 롱노트는 "긴 말": 꼬리가 달린 구슬로 보이고, 꼬리 끝이 손에 들어올 때까지 꾹 누른다.
+//    같은 손의 다음 구슬과 너무 붙으면 꼬리를 줄이고, 너무 짧아지면 그냥 한 번 누르기로 바꾼다
+//  - 한 손으로 치기엔 너무 촘촘한 노트는 뺀다
 //  - 대사 글자를 프레이즈의 노트 수만큼 나눠 구슬 하나하나에 싣는다
 
 import type { ChartNote } from '../../chart/types';
@@ -10,6 +12,10 @@ import { alienGlyph, type Episode } from './script';
 
 /** 한 손으로 연달아 칠 수 있는 최소 간격(초) */
 const MIN_GAP = 0.15;
+/** 꾹 누르기의 최소 길이(초): 이보다 짧으면 한 번 누르기 */
+const MIN_HOLD = 0.4;
+/** 꾹 누르기를 뗀 뒤 같은 손으로 다음 구슬을 받기까지 필요한 여유(초) */
+const AFTER_HOLD = 0.25;
 
 export interface TalkNote extends ChartNote {
   /** 받는 손 (0 왼손, 1 오른손) = 세션의 lane = 던진 사람 쪽 */
@@ -83,7 +89,7 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
       phrase.notes.push(notes.length);
       notes.push({
         time: n.time,
-        dur: 0,
+        dur: n.dur >= MIN_HOLD ? n.dur : 0,
         lane: hand,
         speaker,
         phrase: phrases.length,
@@ -93,6 +99,17 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
     });
     phrases.push(phrase);
   });
+
+  // 4) 꾹 누르기 뒤에 같은 손 구슬이 바로 오면 꼬리를 줄인다
+  const lastOnHand: Array<TalkNote | null> = [null, null];
+  for (const n of notes) {
+    const prev = lastOnHand[n.lane];
+    if (prev && prev.dur > 0 && prev.time + prev.dur + AFTER_HOLD > n.time) {
+      const room = n.time - AFTER_HOLD - prev.time;
+      prev.dur = room >= MIN_HOLD ? room : 0;
+    }
+    lastOnHand[n.lane] = n;
+  }
 
   return { notes, phrases };
 }

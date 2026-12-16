@@ -50,6 +50,8 @@ export interface SessionOptions {
   settings: Settings;
   /** false 면 판정 범위보다 조금 일찍 누른 입력을 MISS 로 치지 않고 무시한다 */
   earlyMiss?: boolean;
+  /** 롱노트를 끝나기 이만큼(초) 전에 떼도 성공으로 친다. 기본 0.15 */
+  holdGrace?: number;
   onFinish: (r: ResultData) => void;
   onQuit: () => void;
   onRetry: () => void;
@@ -274,7 +276,7 @@ export class RhythmSession {
       if (n.lane === lane && n.holding) {
         n.holding = false;
         n.done = true;
-        this.applyJudge(n, t >= n.end - HOLD_RELEASE_GRACE ? 'perfect' : 'miss', 0, true);
+        this.applyJudge(n, t >= n.end - (this.opts.holdGrace ?? HOLD_RELEASE_GRACE) ? 'perfect' : 'miss', 0, true);
         return;
       }
     }
