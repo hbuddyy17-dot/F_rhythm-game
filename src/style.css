@@ -283,6 +283,8 @@ h2 { margin: 0; font: 24px/1.2 var(--pixel-bold); color: var(--yellow); text-sha
 .result-song { margin: 0 0 4px; font: 16px var(--pixel-bold); color: var(--white); text-shadow: var(--outline); }
 .result-logo { image-rendering: pixelated; height: auto; }
 .result-note { margin: 6px 0 0; font: 16px/1.5 var(--pixel-bold); color: var(--white); text-shadow: var(--outline); max-width: 520px; }
+.sync-advice { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 4px 0; max-width: 520px; }
+.sync-advice p { margin: 0; font: 14px/1.5 var(--pixel); color: var(--white); text-shadow: var(--outline); }
 .result-label { margin: 18px 0 0; font: 16px var(--pixel-bold); color: var(--yellow); text-shadow: var(--outline); }
 .result-score { font: 48px/1.1 var(--pixel-bold); color: var(--white); text-shadow: var(--outline); font-variant-numeric: tabular-nums; }
 .badge, .new-best { font: 16px var(--pixel-bold); color: var(--green); text-shadow: var(--outline); margin-top: 6px; }

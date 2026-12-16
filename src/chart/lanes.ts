@@ -12,7 +12,7 @@ export class LaneAllocator {
   private groupTime = -Infinity;
   private groupLanes: number[] = [];
 
-  constructor(private readonly minRepeat = 0.09) {}
+  constructor(private readonly minRepeat = 0.15) {}
 
   /** t 가 직전 노트와 같은 순간이면 true (동시치기 그룹) */
   isSameGroup(t: number): boolean {
@@ -91,4 +91,26 @@ export function addFlicks(notes: ChartNote[], spb: number, easy: boolean): void 
   const max = Math.max(2, Math.round(notes.length * 0.12));
   const step = Math.max(1, cand.length / max);
   for (let k = 0; k < cand.length; k += step) cand[Math.floor(k)].flick = true;
+}
+
+/**
+ * 사람이 칠 수 있는 채보로 정리 (모든 채보 생성기의 마지막 단계):
+ *  - 손가락은 롱노트를 포함해 동시에 최대 2개 (롱노트를 누르는 동안 동시치기 금지, 롱노트 두 개 겹치기 금지)
+ *  - 같은 레인에서 노트가 겹치거나, 롱노트 끝/앞 노트 바로 뒤에 붙는 노트는 뺀다
+ */
+export function enforcePlayable(notes: ChartNote[]): ChartNote[] {
+  const sorted = [...notes].sort((a, b) => a.time - b.time || b.dur - a.dur);
+  const out: ChartNote[] = [];
+  for (const n of sorted) {
+    const holds = out.filter((m) => m.dur > 0 && m.time < n.time - 0.005 && m.time + m.dur + 0.05 > n.time).length;
+    const same = out.filter((m) => Math.abs(m.time - n.time) < 0.006).length;
+    if (holds + same + 1 > 2) continue;
+    const blocked = out.some((m) => m.lane === n.lane && n.time >= m.time - 0.005 && n.time < m.time + m.dur + (m.dur > 0 ? 0.14 : 0.1));
+    if (blocked) continue;
+    const note = { ...n };
+    if (holds > 0 || same > 0) note.dur = 0;
+    if (note.dur > 0 && out.some((m) => m.lane === n.lane && m.time > n.time && m.time < n.time + n.dur + 0.14)) note.dur = 0;
+    out.push(note);
+  }
+  return out;
 }

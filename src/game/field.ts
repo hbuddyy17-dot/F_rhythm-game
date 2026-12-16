@@ -127,6 +127,11 @@ export class Playfield {
     return (y - this.horizonY) / (this.judgeY - this.horizonY);
   }
 
+  /** 화면 y 에서 길 폭의 절반 (길 옆 빈 자리 계산용) */
+  roadHalfAt(y: number): number {
+    return (this.fieldW / 2) * this.sOfY(y);
+  }
+
   /** 레인 경계(0 ~ LANE_COUNT, 소수 가능)의 화면 x */
   private xOf(edge: number, s: number): number {
     return this.cx + (edge / LANE_COUNT - 0.5) * this.fieldW * s;

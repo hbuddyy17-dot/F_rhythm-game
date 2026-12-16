@@ -5,11 +5,11 @@ export const JUDGMENTS: Judgment[] = ['perfect', 'great', 'good', 'miss'];
 
 /** 판정 범위(초, ±) */
 export const WINDOWS = {
-  perfect: 0.045,
-  great: 0.09,
-  good: 0.135,
+  perfect: 0.06,
+  great: 0.105,
+  good: 0.15,
   /** 이보다 일찍 누르면 무시(빈 타격), 이 범위 안에서 너무 일찍 누르면 MISS */
-  early: 0.18,
+  early: 0.2,
 };
 
 const WEIGHT: Record<Judgment, number> = { perfect: 1, great: 0.7, good: 0.3, miss: 0 };
@@ -37,6 +37,10 @@ export interface ResultData {
   counts: Record<Judgment, number>;
   fast: number;
   slow: number;
+  /** 친 노트들의 평균 어긋남(ms, + 면 늦게 침). 싱크 보정 제안용 */
+  avgOffsetMs: number;
+  /** 평균을 낸 노트 수 */
+  offsetSamples: number;
   fullCombo: boolean;
   allPerfect: boolean;
   autoplay: boolean;
@@ -50,6 +54,8 @@ export class ScoreKeeper {
   maxCombo = 0;
   fast = 0;
   slow = 0;
+  offsetSum = 0;
+  offsetCount = 0;
   private weightSum = 0;
   private judged = 0;
 
@@ -63,6 +69,10 @@ export class ScoreKeeper {
       this.combo = 0;
     } else {
       this.combo++;
+      if (dt !== 0) {
+        this.offsetSum += dt;
+        this.offsetCount++;
+      }
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       if (j !== 'perfect') {
         if (dt < 0) this.fast++;

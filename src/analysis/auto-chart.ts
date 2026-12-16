@@ -1,10 +1,13 @@
 // 분석 결과(온셋·박자) → 난이도별 레인 채보.
-//  1) 박자 격자(EASY 4분, NORMAL 8분, HARD 16분) 위의 각 칸에 "여기서 소리가 얼마나 튀는가" 점수를 매기고
+//  0) 실제 연주는 템포가 조금씩 흔들리므로 몇 박마다 격자를 실제 박에 다시 맞추고
+//  1) 박자 격자(EASY 4분, NORMAL·HARD 8분) 위의 각 칸에 "여기서 소리가 얼마나 튀는가" 점수를 매기고
 //  2) 정박·마디 첫 박에 가산점을 준 뒤
 //  3) 점수 높은 칸부터 목표 밀도만큼 고른다
-//  4) 소리의 높낮이(스펙트럼 무게중심) 변화를 따라 레인을 배치하고, 길게 울리는 곳은 롱노트로
+//  4) 고른 칸을 실제 소리가 시작되는 순간으로 살짝 당기거나 밀고
+//  5) 소리의 높낮이(스펙트럼 무게중심) 변화를 따라 레인을 배치하고, 길게 울리는 곳은 롱노트로
+//  6) 손가락 2개로 칠 수 있게 정리
 
-import { addFlicks, CENTER_LANE, contourLane, LaneAllocator, oppositeLane } from '../chart/lanes';
+import { addFlicks, CENTER_LANE, contourLane, enforcePlayable, LaneAllocator, oppositeLane } from '../chart/lanes';
 import { DIFFICULTIES, levelOf, type Chart, type ChartNote, type Difficulty } from '../chart/types';
 import type { Features } from './features';
 
@@ -21,9 +24,9 @@ interface Config {
 }
 
 const CONFIGS: Record<Difficulty, Config> = {
-  easy: { sub: 1, notesPerBeat: 0.55, maxNps: 1.6, holdGapBeats: 2, chords: false },
-  normal: { sub: 2, notesPerBeat: 1.0, maxNps: 3.2, holdGapBeats: 1.5, chords: false },
-  hard: { sub: 4, notesPerBeat: 1.6, maxNps: 5.5, holdGapBeats: 1.5, chords: true },
+  easy: { sub: 1, notesPerBeat: 0.6, maxNps: 1.8, holdGapBeats: 2, chords: false },
+  normal: { sub: 2, notesPerBeat: 1.1, maxNps: 3.4, holdGapBeats: 1.5, chords: false },
+  hard: { sub: 2, notesPerBeat: 1.6, maxNps: 5.5, holdGapBeats: 1.5, chords: true },
 };
 
 const MIN_SCORE = 0.3;
@@ -54,6 +57,7 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
   };
 
   const onsetRef = percentile(f.onset, 0.95) || 1;
+  const beatTime = makeBeatGrid(f, spb, firstBeat);
   const rmsRef = percentile(f.rms, 0.5) || 1e-6;
 
   // 1) 격자 칸마다 점수
@@ -61,12 +65,14 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
     t: number;
     score: number;
     low: number;
+    onBeat: boolean;
   }
   const cells: Cell[] = [];
   let activeBeats = 0;
   const startIdx = Math.ceil((0.5 - firstBeat) / step);
   for (let g = startIdx; ; g++) {
-    const t = firstBeat + g * step;
+    const beat = Math.floor(g / cfg.sub);
+    const t = beatTime(beat) + (beatTime(beat + 1) - beatTime(beat)) * ((g - beat * cfg.sub) / cfg.sub);
     if (t > f.duration - 0.5) break;
     const loudEnough = f.rms[frameOf(t)] > rmsRef * 0.15;
     if (!loudEnough) continue;
@@ -75,10 +81,10 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
     const s = maxAround(f.onset, t, 0.035) / onsetRef;
     const local = maxAround(f.onset, t, spb * 2) / onsetRef;
     let score = 0.6 * Math.min(s, 2) + 0.4 * (local > 0 ? s / local : 0);
-    const beatIdx = Math.round((t - firstBeat) / spb);
+    const beatIdx = beat;
     if (pos === 0) score += beatIdx % 4 === 0 ? 0.3 : 0.2;
     else if (pos * 2 === cfg.sub) score += 0.08;
-    cells.push({ t, score, low: maxAround(f.low, t, 0.035) });
+    cells.push({ t, score, low: maxAround(f.low, t, 0.035), onBeat: pos === 0 });
   }
 
   // 2) 점수 높은 칸부터 목표 개수만큼
@@ -86,6 +92,19 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
   const target = Math.round(nps * activeBeats * spb);
   const picked = [...cells].filter((c) => c.score >= MIN_SCORE).sort((a, b) => b.score - a.score).slice(0, target);
   picked.sort((a, b) => a.t - b.t);
+  // 4) 실제 소리가 시작된 순간으로 맞추기 (±35ms 안의 가장 센 온셋)
+  for (const c of picked) {
+    let best = c.t;
+    let bestV = 0;
+    for (let dt = -0.035; dt <= 0.035 + 1e-9; dt += 1 / f.fps) {
+      const v = f.onset[frameOf(c.t + dt)] ?? 0;
+      if (v > bestV) {
+        bestV = v;
+        best = c.t + dt;
+      }
+    }
+    if (bestV > onsetRef * 0.25) c.t = best;
+  }
 
   // 3) 레인 배치 + 롱노트
   const notes: ChartNote[] = [];
@@ -133,7 +152,7 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
     prevT = c.t;
 
     // HARD: 강한 킥이 정박에 오면 동시치기
-    const onBeat = Math.abs((c.t - firstBeat) / spb - Math.round((c.t - firstBeat) / spb)) < 0.01;
+    const onBeat = c.onBeat;
     if (cfg.chords && onBeat && c.low >= lowRef && dur === 0) {
       const second = lanes.nearestFree(oppositeLane(lane), c.t);
       if (second >= 0) {
@@ -143,8 +162,50 @@ export function autoChart(f: Features, bpm: number, firstBeat: number, difficult
     }
   }
 
-  addFlicks(notes, spb, difficulty === 'easy');
-  return { difficulty, level: levelOf(notes, difficulty), notes };
+  const playable = enforcePlayable(notes);
+  addFlicks(playable, spb, difficulty === 'easy');
+  return { difficulty, level: levelOf(playable, difficulty), notes: playable };
+}
+
+/**
+ * 박 번호 → 실제 박 시각. 사람이 연주한 곡은 템포가 조금씩 흔들려서 고정 격자가 곡 뒤로 갈수록 어긋난다.
+ * 8박씩 끊어 ±60ms 안에서 온셋이 가장 잘 맞는 어긋남을 찾고, 이웃 구간과 부드럽게 이어 붙인다.
+ */
+function makeBeatGrid(f: Features, spb: number, firstBeat: number): (beat: number) => number {
+  const SPAN = 8;
+  const frameOf = (t: number) => Math.round((t - f.t0) * f.fps);
+  const count = Math.ceil((f.duration - firstBeat) / spb / SPAN) + 2;
+  const raw: number[] = [];
+  for (let k = 0; k < count; k++) {
+    let best = 0;
+    let bestS = -1;
+    for (let off = -0.06; off <= 0.0601; off += 0.005) {
+      let s = 0;
+      for (let b = k * SPAN; b < (k + 1) * SPAN; b++) {
+        const t = firstBeat + b * spb + off;
+        s += (f.onset[frameOf(t)] ?? 0) + 0.5 * (f.onset[frameOf(t + spb / 2)] ?? 0);
+      }
+      // 가운데(0)를 조금 선호해서 조용한 구간이 엉뚱하게 튀지 않게
+      s *= 1 - Math.abs(off) * 2;
+      if (s > bestS) {
+        bestS = s;
+        best = off;
+      }
+    }
+    raw.push(best);
+  }
+  // 이웃 3개 중앙값으로 튀는 값 제거
+  const smooth = raw.map((_, k) => {
+    const w = [raw[k - 1] ?? raw[k], raw[k], raw[k + 1] ?? raw[k]].sort((a, b) => a - b);
+    return w[1];
+  });
+  return (beat: number) => {
+    const x = beat / SPAN - 0.5;
+    const k = Math.max(0, Math.min(smooth.length - 1, Math.floor(x)));
+    const k2 = Math.min(smooth.length - 1, k + 1);
+    const a = Math.max(0, Math.min(1, x - k));
+    return firstBeat + beat * spb + smooth[k] * (1 - a) + smooth[k2] * a;
+  };
 }
 
 function percentile(arr: Float32Array, q: number): number {

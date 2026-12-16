@@ -64,7 +64,7 @@ type InputSource = 'key' | 'touch' | 'auto';
 
 /** 플릭으로 인정하는 위쪽 이동 거리 (CSS px) */
 function flickDistance(): number {
-  return Math.max(16, Math.min(40, window.innerHeight * 0.035));
+  return Math.max(14, Math.min(34, window.innerHeight * 0.03));
 }
 
 export class RhythmSession {
@@ -316,8 +316,11 @@ export class RhythmSession {
     return null;
   }
 
-  /** 터치 플릭 (손가락을 위로 튕김) */
-  private flick(lane: number, t: number): void {
+  /**
+   * 터치 플릭 (손가락을 아래에서 위로 쓸어 올림). lane = 손가락을 댄 레인, nowLane = 지금 손가락이 있는 레인.
+   * 플릭 노트는 누르기만 해서는 안 쳐지고 이 동작으로만 쳐진다.
+   */
+  private flick(lane: number, nowLane: number, t: number): void {
     // 1) 플릭 롱노트를 잡고 있으면 끝내기
     const h = this.holdingIn(lane, t);
     if (h) {
@@ -325,22 +328,28 @@ export class RhythmSession {
       h.holding = false;
       h.done = true;
       if (this.opts.settings.hitSound) playHitSound();
-      this.applyJudge(h, t >= h.end - (this.opts.holdGrace ?? HOLD_RELEASE_GRACE) ? 'perfect' : 'miss', 0, true);
+      const grace = Math.max(0.25, this.opts.holdGrace ?? HOLD_RELEASE_GRACE);
+      this.applyJudge(h, t >= h.end - grace ? 'perfect' : 'miss', 0, true);
       return;
     }
-    // 2) 플릭 노트 치기
+    // 2) 플릭 노트 치기 (댄 레인 먼저, 없으면 손가락이 지나간 레인)
+    if (!this.flickTap(lane, t) && nowLane >= 0 && nowLane !== lane) this.flickTap(nowLane, t);
+  }
+
+  private flickTap(lane: number, t: number): boolean {
     for (let i = this.firstActive; i < this.notes.length; i++) {
       const n = this.notes[i];
       if (n.time - t > WINDOWS.early) break;
       if (n.lane !== lane || n.head !== null || n.done || !n.flick || n.hold) continue;
       const dt = t - n.time;
       const j = judgeOffset(dt);
-      if (j === null || j === 'miss') return; // 너무 이른 플릭은 무시 (손가락을 정리하는 동작일 수 있음)
+      if (j === null || j === 'miss') return false; // 너무 이른 플릭은 무시 (손가락을 정리하는 동작일 수 있음)
       if (this.opts.settings.hitSound) playHitSound();
       this.applyJudge(n, j, dt);
       n.done = true;
-      return;
+      return true;
     }
+    return false;
   }
 
   private applyJudge(n: NoteState, j: Judgment, dt: number, tail = false): void {
@@ -364,6 +373,8 @@ export class RhythmSession {
       counts: { ...s.counts },
       fast: s.fast,
       slow: s.slow,
+      avgOffsetMs: s.offsetCount ? Math.round((s.offsetSum / s.offsetCount) * 1000) : 0,
+      offsetSamples: s.offsetCount,
       fullCombo: s.counts.miss === 0,
       allPerfect: s.counts.perfect === s.total,
       autoplay: this.opts.settings.autoplay,
@@ -419,13 +430,18 @@ export class RhythmSession {
     }
     if (base - e.clientY >= flickDistance()) {
       this.pointerBaseY.set(e.pointerId, e.clientY);
-      this.flick(lane, this.songTimeAt(e.timeStamp));
+      this.flick(lane, this.view.laneAtPointer(e), this.songTimeAt(e.timeStamp));
     }
   };
 
   private onPointerUp = (e: PointerEvent): void => {
     const lane = this.pointerLane.get(e.pointerId);
     if (lane === undefined) return;
+    // 빠르게 쓸어 올려서 이동 이벤트가 거의 없었어도, 뗀 위치가 충분히 위면 플릭으로 친다
+    const base = this.pointerBaseY.get(e.pointerId);
+    if (this.state === 'playing' && e.type === 'pointerup' && base !== undefined && base - e.clientY >= flickDistance() * 0.8) {
+      this.flick(lane, this.view.laneAtPointer(e), this.songTimeAt(e.timeStamp));
+    }
     this.pointerLane.delete(e.pointerId);
     this.pointerBaseY.delete(e.pointerId);
     // 같은 레인을 다른 손가락이 아직 누르고 있으면 떼지 않음

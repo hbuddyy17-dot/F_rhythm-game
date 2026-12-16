@@ -3,6 +3,7 @@
 import { font, INK, WHITE, YELLOW } from '../ui/theme';
 import { LANE_COUNT, type Chart } from '../chart/types';
 import type { Settings } from '../storage';
+import { CheerSquad } from './cheer';
 import { easeOut, laneForKey, Playfield, withAlpha, type GameSong } from './field';
 import type { Judgment, ResultData } from './judge';
 import { drawCountdown, drawJudgeText, drawScore, RhythmSession, type NoteState, type SessionView } from './session';
@@ -36,12 +37,14 @@ class LaneView implements SessionView {
   private effects: HitEffect[] = [];
   private readonly missFlash = new Array<number>(LANE_COUNT).fill(-1);
   private firstVisible = 0;
+  private readonly cheer: CheerSquad;
 
   constructor(
     root: HTMLElement,
     private readonly s: RhythmSession,
   ) {
     this.field = new Playfield(root, s.opts.song, s.settings.speed);
+    this.cheer = new CheerSquad(s.opts.song.id);
   }
 
   get canvas(): HTMLCanvasElement {
@@ -60,6 +63,7 @@ class LaneView implements SessionView {
     const now = performance.now();
     if (j === 'miss') this.missFlash[n.lane] = now;
     else this.effects.push({ lane: n.lane, born: now, j });
+    this.cheer.onJudge(j === 'miss', this.s.score.combo, now);
   }
 
   destroy(): void {
@@ -78,6 +82,17 @@ class LaneView implements SessionView {
     if (portrait && s.state === 'playing' && !s.settings.autoplay) s.pause();
 
     f.drawStage({ t, now, pressed: s.pressed, releasedAt: s.releasedAt, missFlash: this.missFlash });
+
+    // 길 양옆의 응원단 (길 바깥 빈 자리 가운데에 선다)
+    {
+      const footY = H * 0.64;
+      const half = f.roadHalfAt(footY);
+      const space = cx - half;
+      const size = Math.min(H * 0.24, space * 1.1);
+      if (size >= 40) {
+        this.cheer.draw(g, W, [space / 2, W - space / 2], footY, size, t / (60 / s.opts.song.bpm), now, s.state === 'playing');
+      }
+    }
 
     // 노트. 놓친 노트는 판정선 아래로 사라질 때까지 그려야 하므로 판정 포인터와 별도로 관리
     while (this.firstVisible < s.firstActive) {

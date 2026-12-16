@@ -11,7 +11,7 @@ import type { ChartNote } from '../../chart/types';
 import { alienGlyph, type Episode } from './script';
 
 /** 한 손으로 연달아 칠 수 있는 최소 간격(초) */
-const MIN_GAP = 0.15;
+const MIN_GAP = 0.12;
 /** 꾹 누르기의 최소 길이(초): 이보다 짧으면 한 번 누르기 */
 const MIN_HOLD = 0.4;
 /** 꾹 누르기를 뗀 뒤 같은 손으로 다음 구슬을 받기까지 필요한 여유(초) */
@@ -37,68 +37,86 @@ export interface Phrase {
 }
 
 export function toConversation(src: ChartNote[], spb: number, episode: Episode): { notes: TalkNote[]; phrases: Phrase[] } {
-  // 1) 정렬 + 동시치기는 하나로
+  // 1) 정렬. 동시치기의 두 번째 노트는 "맞장구" 후보로 따로 둔다
   const sorted = [...src].sort((a, b) => a.time - b.time);
   const merged: ChartNote[] = [];
+  const extras: ChartNote[] = [];
   for (const n of sorted) {
     const prev = merged[merged.length - 1];
-    if (prev && n.time - prev.time < 0.01) continue;
-    merged.push(n);
+    if (prev && n.time - prev.time < 0.01) extras.push(n);
+    else merged.push(n);
   }
 
-  // 2) 프레이즈 나누기
-  const groups: ChartNote[][] = [];
-  let cur: ChartNote[] = [];
-  let prevEnd = -Infinity;
-  for (const n of merged) {
-    const gap = n.time - prevEnd;
-    const span = cur.length ? n.time - cur[0].time : 0;
-    const split = cur.length > 0 && (gap >= spb * 0.9 || (span >= spb * 8 && gap >= spb * 0.4) || span >= spb * 12);
-    if (split) {
-      groups.push(cur);
-      cur = [];
-    }
-    cur.push(n);
-    prevEnd = n.time + n.dur;
-  }
-  if (cur.length) groups.push(cur);
+  // 2) 프레이즈 나누기: 대사가 반복되지 않도록 대사 수만큼만, 쉼이 가장 긴 곳에서 끊는다
+  const perSpeaker = Math.min(episode.lines[0].length, episode.lines[1].length);
+  const groups = splitPhrases(merged, perSpeaker * 2, spb);
 
   // 3) 화자·손·글자 배정
+  //  - 말하는 사람의 구슬은 그 사람 쪽 손으로
+  //  - 한 손으로 받기엔 너무 붙은 구슬, 동시치기, 긴 말 도중의 노트는 듣는 사람이 "맞장구"로 다른 손에 던진다
   const notes: TalkNote[] = [];
   const phrases: Phrase[] = [];
-  const lineIdx = [0, 0];
   const handLast = [-Infinity, -Infinity];
+  const handBusyUntil = [-Infinity, -Infinity];
+  let extraIdx = 0;
 
   groups.forEach((group, gi) => {
     const speaker = (gi % 2) as 0 | 1;
-    const lines = episode.lines[speaker];
-    const line = lines[lineIdx[speaker]++ % lines.length];
+    const other = (1 - speaker) as 0 | 1;
+    const line = episode.lines[speaker][Math.floor(gi / 2) % episode.lines[speaker].length];
     const phrase: Phrase = { speaker, line, notes: [] };
+    const main: ChartNote[] = [];
+    const asides: ChartNote[] = [];
+    const free = (hand: number, t: number) => t - handLast[hand] >= MIN_GAP && t >= handBusyUntil[hand] + AFTER_HOLD;
 
-    const placed: Array<{ n: ChartNote; hand: number }> = [];
-    for (const n of group) {
-      const hand = speaker;
-      if (n.time - handLast[hand] < MIN_GAP) continue;
-      placed.push({ n, hand });
-      handLast[hand] = n.time;
+    const end = group[group.length - 1].time + 0.01;
+    const inGroup: ChartNote[] = [...group];
+    while (extraIdx < extras.length && extras[extraIdx].time <= end) {
+      if (extras[extraIdx].time >= group[0].time - 0.01) inGroup.push(extras[extraIdx]);
+      extraIdx++;
     }
-    if (placed.length === 0) return;
+    inGroup.sort((a, b) => a.time - b.time);
 
-    const chunks = splitText(line, placed.length);
-    placed.forEach(({ n, hand }, k) => {
+    for (const n of inGroup) {
+      if (free(speaker, n.time) && !(main.length && Math.abs(main[main.length - 1].time - n.time) < 0.01)) {
+        main.push(n);
+        handLast[speaker] = n.time;
+        if (n.dur >= MIN_HOLD) handBusyUntil[speaker] = n.time + n.dur;
+      } else if (free(other, n.time)) {
+        asides.push({ ...n, dur: 0 });
+        handLast[other] = n.time;
+      }
+    }
+    if (main.length === 0) return;
+
+    const chunks = splitText(line, main.length);
+    const pi = phrases.length;
+    main.forEach((n, k) => {
       phrase.notes.push(notes.length);
       notes.push({
         time: n.time,
         dur: n.dur >= MIN_HOLD ? n.dur : 0,
-        lane: hand,
+        lane: speaker,
         speaker,
-        phrase: phrases.length,
+        phrase: pi,
         text: chunks[k],
         glyph: speaker === 0 ? alienGlyph(chunks[k] + k) : firstChar(chunks[k]),
       });
     });
+    asides.forEach((n, k) => {
+      notes.push({
+        time: n.time,
+        dur: 0,
+        lane: other,
+        speaker: other,
+        phrase: pi,
+        text: '',
+        glyph: other === 0 ? alienGlyph(`${pi}-${k}`) : AIZUCHI[(pi + k) % AIZUCHI.length],
+      });
+    });
     phrases.push(phrase);
   });
+  notes.sort((a, b) => a.time - b.time);
 
   // 4) 꾹 누르기 뒤에 같은 손 구슬이 바로 오면 꼬리를 줄인다
   const lastOnHand: Array<TalkNote | null> = [null, null];
@@ -110,8 +128,44 @@ export function toConversation(src: ChartNote[], spb: number, episode: Episode):
     }
     lastOnHand[n.lane] = n;
   }
+  // 정렬이 바뀌었으니 프레이즈의 노트 번호를 다시 매긴다
+  phrases.forEach((p) => (p.notes = []));
+  notes.forEach((n, i) => {
+    if (n.text !== '' || n.speaker === phrases[n.phrase].speaker) phrases[n.phrase].notes.push(i);
+  });
 
   return { notes, phrases };
+}
+
+/** 지구인의 맞장구 (구슬 안 글자) */
+const AIZUCHI = ['응', '네', '오', '와', '음', '아'];
+
+/** 쉼이 긴 곳부터 끊어서 최대 count 개의 프레이즈로. 한 프레이즈는 최소 4노트 · 2박 */
+function splitPhrases(notes: ChartNote[], count: number, spb: number): ChartNote[][] {
+  if (notes.length === 0) return [];
+  const gaps = notes.slice(1).map((n, i) => ({ i: i + 1, gap: n.time - (notes[i].time + notes[i].dur) + (n.time - notes[i].time) * 0.05 }));
+  gaps.sort((a, b) => b.gap - a.gap);
+  const cuts: number[] = [];
+  const ok = (i: number) => {
+    const all = [0, ...cuts, notes.length].sort((a, b) => a - b);
+    const k = all.findIndex((c) => c > i);
+    const lo = all[k - 1];
+    const hi = all[k];
+    const longEnough = (a: number, b: number) => b - a >= 4 && notes[b - 1].time - notes[a].time >= spb * 2;
+    return longEnough(lo, i) && longEnough(i, hi);
+  };
+  for (const g of gaps) {
+    if (cuts.length >= count - 1) break;
+    if (ok(g.i)) cuts.push(g.i);
+  }
+  cuts.sort((a, b) => a - b);
+  const out: ChartNote[][] = [];
+  let a = 0;
+  for (const c of [...cuts, notes.length]) {
+    out.push(notes.slice(a, c));
+    a = c;
+  }
+  return out;
 }
 
 /** 문장을 n 조각으로 (글자 수 기준으로 고르게). 글자보다 노트가 많으면 빈 조각이 생긴다 */

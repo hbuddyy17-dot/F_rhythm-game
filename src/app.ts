@@ -409,6 +409,7 @@ function showResult(s: SongEntry, r: ResultData): void {
       stat('빠름:', String(r.fast)),
       stat('느림:', String(r.slow)),
     ),
+    syncAdvice(r),
     h(
       'div',
       { class: 'row' },
@@ -421,6 +422,31 @@ function showResult(s: SongEntry, r: ResultData): void {
     if (e.code === 'KeyR') retry();
     else if (e.code === 'Enter' || e.code === 'Escape') showSelect();
   });
+}
+
+/** 평균적으로 늦게/빨리 쳤으면 그만큼 싱크 보정을 옮기자고 제안 (블루투스 이어폰 등) */
+function syncAdvice(r: ResultData): HTMLElement | false {
+  const ms = r.avgOffsetMs;
+  if (r.autoplay || r.offsetSamples < 20 || Math.abs(ms) < 18) return false;
+  const box = h(
+    'div',
+    { class: 'sync-advice' },
+    h('p', {}, `평균 ${Math.abs(ms)}ms ${ms > 0 ? '늦게' : '빨리'} 쳤어요. 소리가 늦게 들리는 기기라면 싱크를 맞춰 보세요.`),
+  );
+  const btn = h(
+    'button',
+    {
+      class: 'btn small',
+      onClick: () => {
+        settings.offsetMs = Math.max(-250, Math.min(250, settings.offsetMs + ms));
+        saveSettings(settings);
+        btn.replaceWith(h('p', { class: 'hint' }, `싱크 보정 ${settings.offsetMs > 0 ? '+' : ''}${settings.offsetMs}ms 로 바꿨어요`));
+      },
+    },
+    `싱크 ${ms > 0 ? '+' : ''}${ms}ms 맞추기`,
+  );
+  box.append(btn);
+  return box;
 }
 
 function stat(label: string, value: string, cls = ''): HTMLElement {
