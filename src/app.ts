@@ -14,6 +14,7 @@ import { chunky, waveTile } from './gfx/pixel';
 import { ask, notice } from './ui/dialog';
 import { BLUE, GREEN, PINK, PURPLE, RAINBOW, SALMON, STRIPE, WHITE, YELLOW } from './ui/theme';
 import { buildImportScreen } from './ui/import-screen';
+import { enterFullscreen, exitFullscreen, fullscreenHelp, fullscreenSupported, isFullscreen, isStandalone, lockLandscape, onFullscreenChange } from './ui/fullscreen';
 
 const KIND_LABEL: Record<ChartKind, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', my: 'MY' };
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -27,6 +28,7 @@ let cleanup: (() => void) | null = null;
 export function startApp(root: HTMLElement): void {
   app = root;
   window.addEventListener('keydown', (e) => keyHandler?.(e));
+  onFullscreenChange(() => document.querySelectorAll('.fs-toggle').forEach(fsLabel));
   void refreshLibrary();
   showTitle();
 }
@@ -56,6 +58,7 @@ function showTitle(): void {
   const go = async () => {
     if (started) return;
     started = true;
+    if (settings.fullscreen) void enterFullscreen();
     try {
       await unlockAudio();
       // 저장소가 막힌 환경에서도 타이틀에 갇히지 않게
@@ -219,6 +222,7 @@ function showSelect(): void {
         { class: 'topbar-actions' },
         h('button', { class: 'btn small primary', onClick: showImport }, '내 노래 추가'),
         h('button', { class: 'btn small', onClick: showSettings }, '설정'),
+        fullscreenButton(),
       ),
     ),
     h(
@@ -277,18 +281,37 @@ async function loadingScreen(s: SongEntry, text: string): Promise<AudioBuffer | 
 }
 
 /**
- * 6레인은 가로 화면용. 휴대폰을 세로로 들고 있으면 가로로 돌릴 때까지 안내 화면을 보여 준다.
- * (안드로이드 크롬은 전체 화면 + 가로 고정을 먼저 시도한다. 클릭 처리 중에 불러야 한다)
+ * 게임 시작 직전 (클릭 처리 중에 불러야 한다): 설정에 따라 전체 화면으로.
+ * 6레인 · 녹음은 가로 화면용이라, 휴대폰을 세로로 들고 있으면 전체 화면 + 가로 고정을 시도하고
+ * (안드로이드 크롬), 안 되면 가로로 돌릴 때까지 안내 화면을 보여 준다.
  */
-function tryLockLandscape(): void {
-  if (!isTouch || window.innerWidth > window.innerHeight) return;
-  const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-  const el = document.documentElement;
-  if (!el.requestFullscreen || !orientation?.lock) return;
-  void el
-    .requestFullscreen()
-    .then(() => orientation.lock?.('landscape'))
-    .catch(() => {});
+function prepareScreen(landscape: boolean): void {
+  const portraitPhone = landscape && isTouch && window.innerWidth <= window.innerHeight;
+  if (!settings.fullscreen && !portraitPhone) return;
+  void enterFullscreen().then(() => {
+    if (landscape && isTouch) lockLandscape();
+  });
+}
+
+function fsLabel(btn: Element): void {
+  btn.textContent = isFullscreen() ? '창 모드' : '전체 화면';
+}
+
+/** 전체 화면 켜기/끄기 버튼. 지원하지 않는 곳에서는 방법을 안내한다 */
+function fullscreenButton(): HTMLElement | null {
+  if (isStandalone() && !fullscreenSupported()) return null;
+  const btn = h('button', { class: 'btn small fs-toggle' });
+  fsLabel(btn);
+  btn.addEventListener('click', () => {
+    if (isFullscreen()) exitFullscreen();
+    else if (fullscreenSupported()) void enterFullscreen();
+    else void notice(fullscreenHelp());
+  });
+  return btn;
+}
+
+function fullscreenHelpLine(): HTMLElement | null {
+  return fullscreenSupported() || isStandalone() ? null : h('p', { class: 'hint left' }, fullscreenHelp());
 }
 
 function waitForLandscape(s: SongEntry): Promise<boolean> {
@@ -329,10 +352,8 @@ async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
   const chart = s.charts[kind];
   if (!chart) return;
   const lane = settings.mode !== 'talk';
-  if (lane) {
-    tryLockLandscape();
-    if (!(await waitForLandscape(s))) return;
-  }
+  prepareScreen(lane);
+  if (lane && !(await waitForLandscape(s))) return;
   const buffer = await loadingScreen(s, `${s.title} 준비 중…`);
   if (!buffer) return;
   setScreen(h('div', { class: 'screen game-screen' }));
@@ -353,7 +374,7 @@ async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
 }
 
 async function startRecorder(s: SongEntry): Promise<void> {
-  tryLockLandscape();
+  prepareScreen(true);
   if (!(await waitForLandscape(s))) return;
   const buffer = await loadingScreen(s, `${s.title} 녹음 준비 중…`);
   if (!buffer) return;
@@ -491,6 +512,8 @@ function showSettings(): void {
       h('p', { class: 'hint left' }, '노트를 정확히 쳤는데 SLOW 가 많이 뜨면 +, FAST 가 많이 뜨면 − 쪽으로 옮기세요.'),
       h('button', { class: 'btn', onClick: showCalibration }, '싱크 자동 측정'),
       toggle('타격음', '노트를 칠 때 클릭음 재생', () => settings.hitSound, (v) => (settings.hitSound = v)),
+      toggle('전체 화면으로 플레이', '첫 화면을 누를 때와 곡을 시작할 때 전체 화면으로 바꿔요', () => settings.fullscreen, (v) => (settings.fullscreen = v)),
+      fullscreenHelpLine(),
       toggle('오토플레이', '자동으로 연주 (채보 구경용)', () => settings.autoplay, (v) => (settings.autoplay = v)),
     ),
   );

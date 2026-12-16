@@ -10,10 +10,12 @@ export interface Settings {
   autoplay: boolean;
   /** 플레이 모드: 통역(talk) 또는 6레인(lane) */
   mode: 'talk' | 'lane';
+  /** 게임을 시작하면 전체 화면으로 */
+  fullscreen: boolean;
 }
 
 const SETTINGS_KEY = 'frhythm.settings';
-const DEFAULTS: Settings = { speed: 4, offsetMs: 0, hitSound: true, autoplay: false, mode: 'talk' };
+const DEFAULTS: Settings = { speed: 4, offsetMs: 0, hitSound: true, autoplay: false, mode: 'talk', fullscreen: true };
 
 export function loadSettings(): Settings {
   try {

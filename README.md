@@ -51,6 +51,13 @@ npm run build    # dist/ 에 정적 파일 생성 → 아무 웹 호스팅에 �
 | 롱노트 / 긴 말 | 끝날 때까지 누르고 있기 | 끝날 때까지 누르고 있기 |
 | 일시정지 | `Esc` / `P` | 왼쪽 위 Ⅱ 버튼 |
 
+### 전체 화면
+
+- 첫 화면을 누르거나 곡을 시작하면 자동으로 전체 화면이 돼요 (설정 → **전체 화면으로 플레이** 로 끌 수 있어요).
+- 곡 선택 화면 오른쪽 위 **전체 화면 / 창 모드** 버튼, 일시정지 메뉴의 **전체 화면** 으로도 바꿀 수 있어요.
+- 플레이 중에 전체 화면이 풀리면 (PC 의 Esc 등) 자동으로 일시정지돼요.
+- 아이폰 사파리는 웹페이지 전체 화면을 지원하지 않아요. 공유 버튼 → **홈 화면에 추가** 로 설치해서 열면 주소창 없이 전체 화면으로 떠요. (아이패드 · 안드로이드는 버튼으로 바로 돼요)
+
 ## 지금 들어있는 것
 
 - **오리지널 곡 18개** (84 ~ 160 BPM: Paper Lanterns, Jellyfish Lullaby, Neon Drift, Moon Bakery, Crater Funk, Static Garden, Comet Express, Pixel Rain, Ring Planet Swing, Overclock, Deep Signal, Candy Nebula, Iron Parade, Firefly Night, Sandstorm Run, Snow Globe, Galaxy Market, Final Frequency)
@@ -99,6 +106,7 @@ src/
   ui/import-screen.ts  내 노래 불러오기 화면
   ui/dialog.ts         확인 창 (브라우저 confirm/alert 대신)
   ui/theme.ts          공용 색 · 글꼴 (style.css 와 맞춤)
+  ui/fullscreen.ts     전체 화면 켜기 · 끄기 (아이패드 webkit 포함), 가로 고정
   gfx/pixel.ts         픽셀 아트 도구: 저해상도 캔버스, 외곽선 도형 · 글자, 큰 말랑 글씨, 줄무늬 타일
   library.ts           곡 목록 (내장 곡 + 불러온 곡 + MY 채보)
   db.ts                불러온 음원·MY 채보 저장 (IndexedDB)

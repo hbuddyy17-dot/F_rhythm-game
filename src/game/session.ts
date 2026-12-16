@@ -7,6 +7,7 @@ import { AudioClock, getAudio, playHitSound } from '../audio/engine';
 import type { ChartKind, ChartNote } from '../chart/types';
 import type { Settings } from '../storage';
 import type { GameSong } from './field';
+import { enterFullscreen, fullscreenSupported, isFullscreen, onFullscreenChange } from '../ui/fullscreen';
 import { judgeOffset, ScoreKeeper, WINDOWS, type Judgment, type ResultData } from './judge';
 
 const LEAD_IN = 2.2; // 곡 시작 전 여유 시간(초)
@@ -82,6 +83,7 @@ export class RhythmSession {
   private view!: SessionView;
   private readonly pauseBtn: HTMLButtonElement;
   private overlay: HTMLDivElement | null = null;
+  private offFullscreen: () => void = () => {};
   private readonly ctx = getAudio();
   private readonly clock = new AudioClock(this.ctx);
   private source: AudioBufferSourceNode | null = null;
@@ -144,6 +146,10 @@ export class RhythmSession {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('visibilitychange', this.onVisibility);
+    // PC 에서 Esc 로 전체 화면을 빠져나가면 키 입력이 페이지에 오지 않으니, 그때도 일시정지
+    this.offFullscreen = onFullscreenChange(() => {
+      if (!isFullscreen()) this.onBlur();
+    });
     this.root.addEventListener('pointerdown', this.onPointerDown);
     this.root.addEventListener('pointermove', this.onPointerMove);
     this.root.addEventListener('pointerup', this.onPointerUp);
@@ -186,6 +192,7 @@ export class RhythmSession {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.offFullscreen();
   }
 
   // ───────────────────────── 시간 ─────────────────────────
@@ -504,6 +511,14 @@ export class RhythmSession {
     mk('계속하기', () => this.resume());
     mk('다시 시작', () => this.opts.onRetry());
     mk('곡 선택으로', () => this.opts.onQuit());
+    if (fullscreenSupported() && !isFullscreen()) {
+      const fs = mk('전체 화면', () => {
+        void enterFullscreen();
+        fs.remove();
+        items.splice(items.indexOf(fs), 1);
+        items[0].focus();
+      });
+    }
     const help = document.createElement('p');
     help.className = 'menu-help';
     help.textContent = '↑↓ 고르기 · Enter 확인 · Esc 계속';
