@@ -101,18 +101,21 @@ export async function setMyChart(song: SongEntry, notes: ChartNote[]): Promise<v
   await saveMyChart({ songId: song.id, notes, updatedAt: Date.now() });
   song.charts.my = myChart(notes);
   clearBest(song.id, ['my']);
+  clearBest(`talk:${song.id}`, ['my']);
 }
 
 export async function removeMyChart(song: SongEntry): Promise<void> {
   await deleteMyChart(song.id);
   delete song.charts.my;
   clearBest(song.id, ['my']);
+  clearBest(`talk:${song.id}`, ['my']);
 }
 
 export async function removeCustomSong(song: SongEntry): Promise<void> {
   await deleteCustomSong(song.id);
   decodedCache.delete(song.id);
   clearBest(song.id, CHART_KINDS);
+  clearBest(`talk:${song.id}`, CHART_KINDS);
   customs = customs.filter((s) => s.id !== song.id);
 }
 

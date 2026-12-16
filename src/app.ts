@@ -3,7 +3,9 @@
 import { AudioClock, getAudio, scheduleClick, unlockAudio } from './audio/engine';
 import { CHART_KINDS, judgeCount, type ChartKind } from './chart/types';
 import { JUDGMENTS, type ResultData } from './game/judge';
-import { LaneGame } from './game/lane-game';
+import { createLaneGame } from './game/lane-game';
+import { episodeFor } from './game/talk/script';
+import { createTalkGame, talkNoteCount } from './game/talk/talk-view';
 import { TapRecorder } from './game/recorder';
 import { builtinSongs, customSongs, refreshLibrary, removeCustomSong, removeMyChart, setMyChart, type SongEntry } from './library';
 import { getBest, loadSettings, saveBest, saveSettings, type Settings } from './storage';
@@ -74,7 +76,8 @@ function songCard(s: SongEntry): HTMLElement {
   for (const kind of CHART_KINDS) {
     const chart = s.charts[kind];
     if (!chart) continue;
-    const best = getBest(s.id, kind);
+    const best = getBest(recordId(s), kind);
+    const noteCount = settings.mode === 'talk' ? talkNoteCount(s, chart.notes) : judgeCount(chart);
     diffs.append(
       h(
         'button',
@@ -84,7 +87,7 @@ function songCard(s: SongEntry): HTMLElement {
         h(
           'span',
           { class: 'diff-best' },
-          best ? `${best.rank} · ${best.score.toLocaleString()}${best.allPerfect ? ' · AP' : best.fullCombo ? ' · FC' : ''}` : `${judgeCount(chart)} notes`,
+          best ? `${best.rank} · ${best.score.toLocaleString()}${best.allPerfect ? ' · AP' : best.fullCombo ? ' · FC' : ''}` : `${noteCount} notes`,
         ),
       ),
     );
@@ -126,10 +129,38 @@ function songCard(s: SongEntry): HTMLElement {
     'article',
     { class: 'song-card', style: accentStyle(s) },
     h('div', { class: 'song-art', 'aria-hidden': 'true' }, s.custom ? '♪' : s.title[0]),
-    h('div', { class: 'song-info' }, h('h3', {}, s.title), h('p', {}, `${s.artist} · ${s.bpm} BPM · ${formatTime(s.length)}`)),
+    h(
+      'div',
+      { class: 'song-info' },
+      settings.mode === 'talk' && h('span', { class: 'episode' }, `${episodeFor(s.id).label} · ${episodeFor(s.id).title}`),
+      h('h3', {}, s.title),
+      h('p', {}, `${s.artist} · ${s.bpm} BPM · ${formatTime(s.length)}`),
+    ),
     diffs,
     actions,
   );
+}
+
+function recordId(s: SongEntry): string {
+  return settings.mode === 'talk' ? `talk:${s.id}` : s.id;
+}
+
+function modeSwitch(): HTMLElement {
+  const btn = (mode: Settings['mode'], label: string) =>
+    h(
+      'button',
+      {
+        class: `mode-btn${settings.mode === mode ? ' on' : ''}`,
+        'aria-pressed': String(settings.mode === mode),
+        onClick: () => {
+          settings.mode = mode;
+          saveSettings(settings);
+          showSelect();
+        },
+      },
+      label,
+    );
+  return h('div', { class: 'mode-switch', role: 'group', 'aria-label': '플레이 모드' }, btn('talk', '🗣 통역 모드'), btn('lane', '🎹 4레인'));
 }
 
 function showSelect(): void {
@@ -141,6 +172,7 @@ function showSelect(): void {
       'header',
       { class: 'topbar' },
       h('h2', {}, '곡 선택'),
+      modeSwitch(),
       h(
         'div',
         { class: 'topbar-actions' },
@@ -167,7 +199,13 @@ function showSelect(): void {
     h(
       'p',
       { class: 'hint' },
-      isTouch ? '레인을 터치해서 노트를 치세요. 롱노트는 끝까지 누르고 있기!' : '키보드 D F J K (또는 방향키) · Esc 일시정지 · 롱노트는 끝까지 누르고 있기',
+      settings.mode === 'talk'
+        ? isTouch
+          ? '왼쪽에서 오는 말은 화면 왼쪽, 오른쪽에서 오는 말은 화면 오른쪽을 터치! 큰 구슬은 끝까지 누르고 있기'
+          : '왼쪽에서 오는 말은 F, 오른쪽에서 오는 말은 J · Esc 일시정지 · 큰 구슬은 끝까지 누르고 있기'
+        : isTouch
+          ? '레인을 터치해서 노트를 치세요. 롱노트는 끝까지 누르고 있기!'
+          : '키보드 D F J K (또는 방향키) · Esc 일시정지 · 롱노트는 끝까지 누르고 있기',
     ),
   );
   setScreen(el, (e) => {
@@ -203,7 +241,8 @@ async function startGame(s: SongEntry, kind: ChartKind): Promise<void> {
   const buffer = await loadingScreen(s, `${s.title} 준비 중…`);
   if (!buffer) return;
   setScreen(h('div', { class: 'screen game-screen' }));
-  const game = new LaneGame(app.firstElementChild as HTMLElement, {
+  const create = settings.mode === 'talk' ? createTalkGame : createLaneGame;
+  const game = create(app.firstElementChild as HTMLElement, {
     song: s,
     chart,
     buffer,
@@ -254,6 +293,7 @@ function showResult(s: SongEntry, r: ResultData): void {
     badge && h('div', { class: 'badge' }, badge),
     h('div', { class: 'result-score' }, r.score.toLocaleString()),
     isNew && h('div', { class: 'new-best' }, 'NEW BEST!'),
+    r.note && h('p', { class: 'result-note' }, r.note),
     r.autoplay && h('div', { class: 'hint' }, '오토플레이 기록은 저장되지 않아요'),
     h(
       'div',

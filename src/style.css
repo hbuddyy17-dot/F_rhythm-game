@@ -344,3 +344,32 @@ h2 { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
 .rec-row input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rec-row output { min-width: 40px; text-align: right; color: var(--accent2); font-variant-numeric: tabular-nums; }
 .rec-row input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--accent); }
+
+/* ───── 모드 선택 / 통역 모드 ───── */
+.topbar { gap: 10px; flex-wrap: wrap; }
+.mode-switch { display: flex; padding: 3px; border-radius: 12px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); }
+.mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.mode-btn.on { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #0b0b14; }
+.mode-btn:focus-visible { outline: 2px solid var(--accent2); }
+.episode { display: block; font-size: 12px; font-weight: 700; color: var(--accent2); letter-spacing: 0.04em; margin-bottom: 2px; }
+.result-note {
+  margin: 12px 0 0;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-weight: 600;
+  max-width: 420px;
+  line-height: 1.5;
+}

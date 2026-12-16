@@ -8,10 +8,12 @@ export interface Settings {
   offsetMs: number;
   hitSound: boolean;
   autoplay: boolean;
+  /** 플레이 모드: 통역(talk) 또는 4레인(lane) */
+  mode: 'talk' | 'lane';
 }
 
 const SETTINGS_KEY = 'frhythm.settings';
-const DEFAULTS: Settings = { speed: 4, offsetMs: 0, hitSound: true, autoplay: false };
+const DEFAULTS: Settings = { speed: 4, offsetMs: 0, hitSound: true, autoplay: false, mode: 'talk' };
 
 export function loadSettings(): Settings {
   try {

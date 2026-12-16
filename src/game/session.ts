@@ -1,0 +1,473 @@
+// 모드와 상관없는 리듬 게임 엔진: 오디오 재생·싱크, 입력, 판정, 점수, 일시정지, 결과.
+// 화면(테마)은 SessionView 로 갈아끼운다. 4레인 모드, 통역사 모드 모두 이 엔진 위에서 돈다.
+// → 새 모드를 만들 때는 SessionView 만 새로 만들면 된다.
+
+import { AudioClock, getAudio, playHitSound } from '../audio/engine';
+import type { ChartKind, ChartNote } from '../chart/types';
+import type { Settings } from '../storage';
+import type { GameSong } from './field';
+import { judgeOffset, ScoreKeeper, WINDOWS, type Judgment, type ResultData } from './judge';
+
+const LEAD_IN = 2.2; // 곡 시작 전 여유 시간(초)
+const HOLD_RELEASE_GRACE = 0.15; // 롱노트를 끝나기 이만큼 전에 떼도 인정
+
+export interface NoteState {
+  index: number;
+  lane: number;
+  time: number;
+  dur: number;
+  end: number;
+  hold: boolean;
+  head: Judgment | null;
+  tail: Judgment | null;
+  holding: boolean;
+  done: boolean;
+}
+
+export interface SessionView {
+  readonly canvas: HTMLCanvasElement;
+  /** 터치/클릭 위치 → 레인 (-1 이면 무시) */
+  laneAtPointer(e: PointerEvent): number;
+  /** 키 → 레인 (-1 이면 무시) */
+  laneForKey(code: string): number;
+  draw(now: number): void;
+  /** 판정이 날 때마다 호출 (연출용) */
+  onJudge?(n: NoteState, j: Judgment, dt: number, tail: boolean): void;
+  /** 결과 화면에 덧붙일 한 줄 (예: 협상 결과) */
+  resultNote?(): string | undefined;
+  destroy(): void;
+}
+
+export interface SessionOptions {
+  song: GameSong;
+  notes: ChartNote[];
+  laneCount: number;
+  chartKind: ChartKind;
+  /** 최고 기록 저장용 ID (모드마다 기록을 따로 두기 위해). 없으면 곡 ID */
+  recordId?: string;
+  buffer: AudioBuffer;
+  settings: Settings;
+  onFinish: (r: ResultData) => void;
+  onQuit: () => void;
+  onRetry: () => void;
+}
+
+export type SessionState = 'playing' | 'paused' | 'countdown' | 'finished';
+
+export class RhythmSession {
+  readonly root: HTMLDivElement;
+  readonly notes: NoteState[];
+  readonly score: ScoreKeeper;
+  readonly pressed: boolean[];
+  readonly releasedAt: number[];
+  lastJudge: { j: Judgment; dt: number; at: number; lane: number } | null = null;
+  state: SessionState = 'playing';
+  songTime = -LEAD_IN;
+  countdownEnd = 0;
+  firstActive = 0;
+
+  private view!: SessionView;
+  private readonly pauseBtn: HTMLButtonElement;
+  private overlay: HTMLDivElement | null = null;
+  private readonly ctx = getAudio();
+  private readonly clock = new AudioClock(this.ctx);
+  private source: AudioBufferSourceNode | null = null;
+  private startCtx = 0;
+  private readonly endTime: number;
+  private readonly autoRelease: number[];
+  private readonly pointerLane = new Map<number, number>();
+  private readonly keyLane = new Map<string, number>();
+  private lastFrame = 0;
+  private raf = 0;
+  private finishTimer = 0;
+
+  constructor(
+    container: HTMLElement,
+    readonly opts: SessionOptions,
+    makeView: (root: HTMLElement, session: RhythmSession) => SessionView,
+  ) {
+    const { notes, song, laneCount } = opts;
+    this.notes = [...notes]
+      .sort((a, b) => a.time - b.time)
+      .map((n, index) => ({
+        index,
+        lane: n.lane,
+        time: n.time,
+        dur: n.dur,
+        end: n.time + n.dur,
+        hold: n.dur > 0,
+        head: null,
+        tail: null,
+        holding: false,
+        done: false,
+      }));
+    this.score = new ScoreKeeper(this.notes.reduce((s, n) => s + (n.hold ? 2 : 1), 0));
+    const lastEnd = this.notes.reduce((m, n) => Math.max(m, n.end), 0);
+    // 곡 끝의 긴 무음까지 기다리지 않도록 마지막 노트 후 최대 8초까지만
+    this.endTime = Math.max(lastEnd + 1.2, Math.min(song.length, lastEnd + 8));
+    this.pressed = new Array<boolean>(laneCount).fill(false);
+    this.releasedAt = new Array<number>(laneCount).fill(-1e9);
+    this.autoRelease = new Array<number>(laneCount).fill(-Infinity);
+
+    this.root = document.createElement('div');
+    this.root.className = 'game-root';
+    container.replaceChildren(this.root);
+    this.view = makeView(this.root, this);
+    this.pauseBtn = document.createElement('button');
+    this.pauseBtn.className = 'pause-btn';
+    this.pauseBtn.setAttribute('aria-label', '일시정지');
+    this.pauseBtn.textContent = 'Ⅱ';
+    this.pauseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.pauseBtn.addEventListener('click', () => this.pause());
+    this.root.append(this.view.canvas, this.pauseBtn);
+
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    this.root.addEventListener('pointerdown', this.onPointerDown);
+    this.root.addEventListener('pointerup', this.onPointerUp);
+    this.root.addEventListener('pointercancel', this.onPointerUp);
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  get settings(): Settings {
+    return this.opts.settings;
+  }
+
+  get leadIn(): number {
+    return LEAD_IN;
+  }
+
+  async start(): Promise<void> {
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+    this.source = this.ctx.createBufferSource();
+    this.source.buffer = this.opts.buffer;
+    this.source.connect(this.ctx.destination);
+    this.startCtx = this.ctx.currentTime + LEAD_IN;
+    this.source.start(this.startCtx);
+    this.songTime = -LEAD_IN;
+    this.lastFrame = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.raf);
+    clearTimeout(this.finishTimer);
+    try {
+      this.source?.stop();
+    } catch {
+      /* 이미 멈춤 */
+    }
+    this.source?.disconnect();
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.view.destroy();
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+  }
+
+  // ───────────────────────── 시간 ─────────────────────────
+
+  /** performance.now() 시각 → 곡 시간 */
+  private songTimeAt(perfMs: number): number {
+    return this.clock.heardTimeAt(perfMs) - this.startCtx - this.opts.settings.offsetMs / 1000;
+  }
+
+  private frame = (now: number): void => {
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+
+    if (this.state === 'playing' || this.state === 'finished') {
+      // 오디오 시계는 계단식으로 갱신되므로 부드럽게 보정한다.
+      const raw = this.songTimeAt(now);
+      const predicted = this.songTime + dt;
+      this.songTime = Math.abs(raw - predicted) > 0.05 ? raw : predicted + (raw - predicted) * 0.15;
+      this.update(this.songTime);
+    } else if (this.state === 'countdown' && now >= this.countdownEnd) {
+      this.state = 'playing';
+      void this.ctx.resume();
+      this.lastFrame = now;
+    }
+    this.view.draw(now);
+  };
+
+  // ───────────────────────── 판정 ─────────────────────────
+
+  private update(t: number): void {
+    if (this.opts.settings.autoplay) this.autoplay(t);
+
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time > t + WINDOWS.early) break;
+      if (n.done) continue;
+      if (n.head === null && t - n.time > WINDOWS.good) {
+        this.applyJudge(n, 'miss', 0);
+        if (n.hold) this.applyJudge(n, 'miss', 0, true);
+        n.done = true;
+      } else if (n.holding && t >= n.end) {
+        n.holding = false;
+        n.done = true;
+        this.applyJudge(n, 'perfect', 0, true);
+      }
+    }
+    while (this.firstActive < this.notes.length && this.notes[this.firstActive].done) this.firstActive++;
+
+    if (this.state === 'playing' && t >= this.endTime && this.firstActive >= this.notes.length) {
+      this.state = 'finished';
+      this.finishTimer = window.setTimeout(() => this.opts.onFinish(this.result()), 1200);
+    }
+  }
+
+  private autoplay(t: number): void {
+    for (let lane = 0; lane < this.pressed.length; lane++) {
+      if (this.pressed[lane] && t >= this.autoRelease[lane]) this.release(lane, t);
+    }
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time > t) break;
+      if (n.head === null) {
+        if (this.pressed[n.lane]) this.release(n.lane, n.time);
+        this.press(n.lane, n.time);
+        this.autoRelease[n.lane] = n.hold ? n.end + 0.01 : t + 0.07;
+      }
+    }
+  }
+
+  private press(lane: number, t: number): void {
+    if (this.pressed[lane]) return;
+    this.pressed[lane] = true;
+    if (this.opts.settings.hitSound) playHitSound();
+
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time - t > WINDOWS.early) break;
+      if (n.lane !== lane || n.head !== null || n.done) continue;
+      const dt = t - n.time;
+      const j = judgeOffset(dt);
+      if (j === null) continue;
+      this.applyJudge(n, j, dt);
+      if (j === 'miss') {
+        if (n.hold) this.applyJudge(n, 'miss', 0, true);
+        n.done = true;
+      } else if (n.hold) {
+        n.holding = true;
+      } else {
+        n.done = true;
+      }
+      return;
+    }
+  }
+
+  private release(lane: number, t: number): void {
+    if (!this.pressed[lane]) return;
+    this.pressed[lane] = false;
+    this.releasedAt[lane] = performance.now();
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.time > t) break;
+      if (n.lane === lane && n.holding) {
+        n.holding = false;
+        n.done = true;
+        this.applyJudge(n, t >= n.end - HOLD_RELEASE_GRACE ? 'perfect' : 'miss', 0, true);
+        return;
+      }
+    }
+  }
+
+  private applyJudge(n: NoteState, j: Judgment, dt: number, tail = false): void {
+    if (tail) n.tail = j;
+    else n.head = j;
+    this.score.add(j, dt);
+    this.lastJudge = { j, dt, at: performance.now(), lane: n.lane };
+    this.view.onJudge?.(n, j, dt, tail);
+  }
+
+  result(): ResultData {
+    const s = this.score;
+    return {
+      songId: this.opts.recordId ?? this.opts.song.id,
+      difficulty: this.opts.chartKind,
+      score: s.score(),
+      accuracy: s.accuracy(),
+      rank: s.rank(),
+      maxCombo: s.maxCombo,
+      total: s.total,
+      counts: { ...s.counts },
+      fast: s.fast,
+      slow: s.slow,
+      fullCombo: s.counts.miss === 0,
+      allPerfect: s.counts.perfect === s.total,
+      autoplay: this.opts.settings.autoplay,
+      note: this.view.resultNote?.(),
+    };
+  }
+
+  // ───────────────────────── 입력 ─────────────────────────
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      e.preventDefault();
+      if (this.state === 'playing') this.pause();
+      else if (this.state === 'paused') this.resume();
+      return;
+    }
+    const lane = this.view.laneForKey(e.code);
+    if (lane < 0) return;
+    e.preventDefault();
+    if (e.repeat || this.state !== 'playing' || this.opts.settings.autoplay) return;
+    this.keyLane.set(e.code, lane);
+    this.press(lane, this.songTimeAt(e.timeStamp));
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    const lane = this.keyLane.get(e.code);
+    if (lane === undefined) return;
+    this.keyLane.delete(e.code);
+    // 같은 레인의 다른 키를 아직 누르고 있으면 떼지 않음
+    if ([...this.keyLane.values()].includes(lane)) return;
+    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp));
+    else this.pressed[lane] = false;
+  };
+
+  private onPointerDown = (e: PointerEvent): void => {
+    if (this.state !== 'playing' || this.opts.settings.autoplay) return;
+    e.preventDefault();
+    const lane = this.view.laneAtPointer(e);
+    if (lane < 0) return;
+    this.pointerLane.set(e.pointerId, lane);
+    this.press(lane, this.songTimeAt(e.timeStamp));
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    const lane = this.pointerLane.get(e.pointerId);
+    if (lane === undefined) return;
+    this.pointerLane.delete(e.pointerId);
+    // 같은 레인을 다른 손가락이 아직 누르고 있으면 떼지 않음
+    if ([...this.pointerLane.values()].includes(lane)) return;
+    if (this.state === 'playing') this.release(lane, this.songTimeAt(e.timeStamp));
+    else this.pressed[lane] = false;
+  };
+
+  private onBlur = (): void => {
+    if (this.state === 'playing' && !this.opts.settings.autoplay) this.pause();
+  };
+
+  private onVisibility = (): void => {
+    if (document.hidden) this.onBlur();
+  };
+
+  // ───────────────────────── 일시정지 ─────────────────────────
+
+  pause(): void {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+    void this.ctx.suspend();
+    this.showPauseMenu();
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.overlay?.remove();
+    this.overlay = null;
+    // 일시정지 동안 손을 뗀 롱노트는 끝까지 누른 것으로 처리 (정지 중 키 입력을 받을 수 없으므로)
+    for (let i = this.firstActive; i < this.notes.length; i++) {
+      const n = this.notes[i];
+      if (n.holding && !this.pressed[n.lane]) {
+        n.holding = false;
+        n.done = true;
+        this.applyJudge(n, 'perfect', 0, true);
+      }
+    }
+    this.state = 'countdown';
+    this.countdownEnd = performance.now() + 2000;
+  }
+
+  private showPauseMenu(): void {
+    const ov = document.createElement('div');
+    ov.className = 'pause-overlay';
+    ov.innerHTML = `<div class="pause-panel"><h2>일시정지</h2></div>`;
+    const panel = ov.firstElementChild as HTMLDivElement;
+    const mk = (label: string, cls: string, fn: () => void) => {
+      const b = document.createElement('button');
+      b.className = `btn ${cls}`;
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      panel.append(b);
+      return b;
+    };
+    mk('계속하기', 'primary', () => this.resume()).focus();
+    mk('다시 시작', '', () => this.opts.onRetry());
+    mk('곡 선택으로', '', () => this.opts.onQuit());
+    ov.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.root.append(ov);
+    this.overlay = ov;
+  }
+}
+
+// ───────────────────────── 모드 공용 HUD 조각 ─────────────────────────
+
+export const JUDGE_COLORS: Record<Judgment, string> = {
+  perfect: '#fff27a',
+  great: '#7affc1',
+  good: '#8fb6ff',
+  miss: '#ff5a6e',
+};
+
+/** 판정 글자 (PERFECT / FAST·SLOW) */
+export function drawJudgeText(g: CanvasRenderingContext2D, s: RhythmSession, now: number, x: number, y: number, missLabel = 'MISS'): void {
+  if (!s.lastJudge || now - s.lastJudge.at >= 500) return;
+  const { j, dt } = s.lastJudge;
+  const p = (now - s.lastJudge.at) / 500;
+  const yy = y - 8 * (1 - Math.pow(1 - Math.min(1, p * 4), 3));
+  g.save();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.globalAlpha = 1 - Math.max(0, (p - 0.6) / 0.4);
+  g.font = '900 30px system-ui, sans-serif';
+  g.fillStyle = JUDGE_COLORS[j];
+  g.fillText(j === 'miss' ? missLabel : j.toUpperCase(), x, yy);
+  if (j === 'great' || j === 'good') {
+    g.font = '700 13px system-ui, sans-serif';
+    g.fillStyle = dt < 0 ? '#6fd3ff' : '#ff9d6f';
+    g.fillText(dt < 0 ? 'FAST' : 'SLOW', x, yy + 26);
+  }
+  g.restore();
+}
+
+/** 점수 / 정확도 / 오토플레이 표시 */
+export function drawScore(g: CanvasRenderingContext2D, s: RhythmSession, x: number, y: number, align: CanvasTextAlign, autoColor: string): void {
+  g.save();
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,0.9)';
+  g.shadowBlur = 8;
+  g.fillStyle = '#fff';
+  g.font = '700 26px system-ui, sans-serif';
+  g.fillText(String(s.score.score()).padStart(7, '0'), x, y);
+  g.font = '500 13px system-ui, sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.65)';
+  g.fillText(`${s.score.accuracy().toFixed(2)}%`, x, y + 24);
+  if (s.settings.autoplay) {
+    g.fillStyle = autoColor;
+    g.fillText('AUTO PLAY', x, y + 44);
+  }
+  g.restore();
+}
+
+/** 일시정지 후 카운트다운 */
+export function drawCountdown(g: CanvasRenderingContext2D, s: RhythmSession, now: number, W: number, H: number): void {
+  if (s.state !== 'countdown') return;
+  const left = Math.ceil((s.countdownEnd - now) / 1000);
+  g.save();
+  g.fillStyle = 'rgba(0,0,0,0.45)';
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '900 72px system-ui, sans-serif';
+  g.fillText(String(Math.max(1, left)), W / 2, H / 2);
+  g.restore();
+}

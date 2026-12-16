@@ -40,6 +40,8 @@ export interface ResultData {
   fullCombo: boolean;
   allPerfect: boolean;
   autoplay: boolean;
+  /** 모드별 결과 한 줄 (예: 통역 모드의 협상 결과) */
+  note?: string;
 }
 
 export class ScoreKeeper {
